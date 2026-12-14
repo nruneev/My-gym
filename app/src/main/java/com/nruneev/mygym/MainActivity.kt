@@ -79,6 +79,8 @@ private val SportColors = listOf(
 )
 private fun sportColor(sport: String): Color =
     SportColors[sports.indexOf(sport).takeIf { it >= 0 } ?: 0]
+private fun activityShade(index: Int): Color =
+    AccentBlue.copy(alpha = (1f - index * 0.13f).coerceIn(0.38f, 1f))
 
 private val metricOptions = listOf("Вес" to "кг", "Рост" to "см", "Пульс покоя" to "уд/мин", "Максимальный пульс" to "уд/мин", "FTP" to "Вт", "Размер ноги" to "EU")
 
@@ -267,7 +269,7 @@ private fun MyGymApp() {
                         val workout = workouts.firstOrNull { it.id == selectedWorkout }
                         if (workout != null) WorkoutDetails(workout, dao, onMessage = { message = it }, onBack = { selectedWorkout = null })
                     }
-                    tab == 0 -> StatisticsScreen(workouts, selectedMonth, { selectedMonth = selectedMonth.minusMonths(1) }, { selectedMonth = selectedMonth.plusMonths(1) }, selectedMetric, { selectedMetric = it }, onDemo = {
+                    tab == 0 -> StatisticsScreen(workouts, selectedMonth, { selectedMonth = selectedMonth.minusMonths(1) }, { selectedMonth = selectedMonth.plusMonths(1) }, onDemo = {
                         scope.launch { seedDemo(dao); message = "Добавлены демонстрационные тренировки" }
                     })
                     tab == 1 -> WorkoutsScreen(workouts, filterSport, { filterSport = it }, onOpen = { selectedWorkout = it }, onImport = { importLauncher.launch(arrayOf("*/*")) }, onAdd = { showAddWorkout = true })
@@ -408,7 +410,7 @@ private fun StatisticsScreen(
                                     SportLegendRow(
                                         sport = sport,
                                         value = "${seconds / 3600}ч ${seconds % 3600 / 60}м",
-                                        color = sportColor(sport)
+                                        color = activityShade(sportsDuration.indexOfFirst { it.first == sport })
                                     )
                                 }
                                 if (sportsDuration.isEmpty()) Text("Пока нет данных", color = Muted)
@@ -914,7 +916,7 @@ private fun DonutChart(
             val sweep = value / total * 360f
             val color = when {
                 colors.isNotEmpty() -> colors[i % colors.size]
-                monochrome -> AccentBlue.copy(alpha = (1f - i * 0.13f).coerceIn(0.38f, 1f))
+                monochrome -> activityShade(i)
                 else -> listOf(AccentBlue, Green, AccentYellow, AccentPurple)[i % 4]
             }
             drawArc(color, angle, sweep, false, style = Stroke(width = 22.dp.toPx(), cap = StrokeCap.Butt))
