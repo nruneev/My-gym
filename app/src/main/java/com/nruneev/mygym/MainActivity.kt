@@ -45,6 +45,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.nruneev.mygym.data.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
+import org.json.JSONArray
+import java.text.SimpleDateFormat
 import java.io.File
 import java.time.Instant
 import java.time.YearMonth
@@ -171,7 +174,7 @@ private fun MyGymApp() {
     }
 
     LaunchedEffect(Unit) {
-        if (exercises.isEmpty()) {
+        if (dao.observeExercises().first().isEmpty()) {
             listOf(
                 ExerciseEntity("pullup", "Гравитрон на брусьях", "Грудь, трицепс", "Контролируемо опускайся и выжимай себя вверх без рывка.", "Не раскачивайся, плечи держи стабильно."),
                 ExerciseEntity("legpress", "Жим ногами в тренажёре", "Квадрицепс, ягодицы", "Плавно опускай платформу и выжимай без резкого разгибания коленей.", "Не отрывай таз от спинки."),
@@ -179,6 +182,11 @@ private fun MyGymApp() {
                 ExerciseEntity("pulldown", "Верхняя тяга", "Широчайшие", "Тяни рукоять к верхней части груди, направляя локти вниз.", "Не тяни за голову."),
                 ExerciseEntity("lateral", "Разведение рук на дельты", "Дельты", "Плавно разводи слегка согнутые руки в стороны.", "Не поднимай плечи.")
             ).forEach { dao.upsertExercise(it) }
+        }
+        val prefs = context.getSharedPreferences("mygym", Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("legacy_migrated", false)) {
+            if (dao.observeWorkouts().first().isEmpty()) migrateLegacySessions(context, dao)
+            prefs.edit().putBoolean("legacy_migrated", true).apply()
         }
     }
 
@@ -718,6 +726,53 @@ private fun RouteMap(samples: List<WorkoutSampleEntity>, modifier: Modifier = Mo
             """.trimIndent(), "text/html", "UTF-8", null)
         }
     })
+}
+
+
+private suspend fun migrateLegacySessions(context: Context, dao: WorkoutDao) {
+    val raw = context.getSharedPreferences("mygym", Context.MODE_PRIVATE).getString("sessions", "[]") ?: "[]"
+    val sessions = runCatching { JSONArray(raw) }.getOrNull() ?: return
+    val exercises = dao.observeExercises().first()
+    val byName = exercises.associateBy { it.name }
+    val dateParser = SimpleDateFormat("d MMMM yyyy", Locale("ru"))
+    for (i in 0 until sessions.length()) {
+        val session = sessions.optJSONObject(i) ?: continue
+        val dateText = session.optString("date")
+        val start = runCatching { dateParser.parse(dateText)?.time }.getOrNull() ?: System.currentTimeMillis()
+        val workoutId = "legacy-" + UUID.randomUUID().toString()
+        dao.upsertWorkout(WorkoutEntity(
+            id = workoutId,
+            startTime = start,
+            sport = "Силовая",
+            source = "legacy",
+            isManual = true,
+            activeSeconds = 0,
+            durationSeconds = 0,
+            notes = "Перенесено из предыдущей версии My Gym"
+        ))
+        val entries = session.optJSONArray("entries") ?: continue
+        val newSets = mutableListOf<ExerciseSetEntity>()
+        var position = 0
+        for (j in 0 until entries.length()) {
+            val exercise = entries.optJSONObject(j) ?: continue
+            val exerciseId = byName[exercise.optString("name")]?.id ?: continue
+            val oldSets = exercise.optJSONArray("sets") ?: continue
+            for (k in 0 until oldSets.length()) {
+                val set = oldSets.optJSONObject(k) ?: continue
+                val weight = set.optString("kg").replace(',', '.').toDoubleOrNull()
+                val reps = set.optString("reps").toIntOrNull()
+                newSets += ExerciseSetEntity(
+                    workoutId = workoutId,
+                    exerciseId = exerciseId,
+                    position = position++,
+                    kind = "Основной",
+                    weightKg = weight,
+                    reps = reps
+                )
+            }
+        }
+        if (newSets.isNotEmpty()) dao.upsertExerciseSets(newSets)
+    }
 }
 
 private suspend fun seedDemo(dao: WorkoutDao) {
