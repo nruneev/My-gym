@@ -97,7 +97,8 @@ private fun MyGymApp() {
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) scope.launch {
             runCatching {
-                val parsed = FitImporter.parse(context, uri)                val existing = workouts.firstOrNull {
+                val parsed = FitImporter.parse(context, uri)
+                val existing = workouts.firstOrNull {
                     (it.sport == parsed.workout.sport || it.sport == "Другое") &&
                         kotlin.math.abs(it.startTime - parsed.workout.startTime) < 5 * 60 * 1000 &&
                         kotlin.math.abs(it.durationSeconds - parsed.workout.durationSeconds) < 15 * 60
@@ -297,7 +298,8 @@ private fun StatisticsScreen(
     val activeByDay = workouts.filter { it.activeSeconds > 0 }.groupBy {
         Instant.ofEpochMilli(it.startTime).atZone(ZoneId.systemDefault()).toLocalDate()
     }.mapValues { it.value.sumOf { w -> w.activeSeconds } }
-    val values = activeByDay.values.sorted()    val thresholds = if (values.isEmpty()) listOf(0L, 0L, 0L, 0L) else listOf(
+    val values = activeByDay.values.sorted()
+    val thresholds = if (values.isEmpty()) listOf(0L, 0L, 0L, 0L) else listOf(
         values[(values.size * .25).toInt().coerceAtMost(values.lastIndex)],
         values[(values.size * .50).toInt().coerceAtMost(values.lastIndex)],
         values[(values.size * .75).toInt().coerceAtMost(values.lastIndex)],
@@ -627,7 +629,8 @@ private fun ProfileScreen(metrics: List<ProfileMetricEntity>, onAdd: () -> Unit)
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(key, fontWeight = FontWeight.SemiBold)                        Text(latest?.let { "${it.value} ${it.unit} · ${DateTimeFormatter.ofPattern("dd.MM.yyyy").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(it.effectiveAt))}" } ?: "Не указано", color = Muted)
+                        Text(key, fontWeight = FontWeight.SemiBold)
+                        Text(latest?.let { "${it.value} ${it.unit} · ${DateTimeFormatter.ofPattern("dd.MM.yyyy").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(it.effectiveAt))}" } ?: "Не указано", color = Muted)
                     }
                     if (latest != null) Text("${latest.value}", color = Green, style = MaterialTheme.typography.titleLarge)
                 }
