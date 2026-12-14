@@ -237,7 +237,14 @@ private fun MyGymApp() {
                     else -> SettingsScreen(
                         context,
                         onBackup = { backupLauncher.launch("mygym-backup-${System.currentTimeMillis()}.zip") },
-                        onRestore = { restoreLauncher.launch(arrayOf("application/zip", "application/octet-stream")) }
+                        onRestore = { restoreLauncher.launch(arrayOf("application/zip", "application/octet-stream")) },
+                        onClearDemo = {
+                            scope.launch {
+                                dao.clearDemoData()
+                                message = "Демонстрационные тренировки удалены. Остальные данные сохранены."
+                            }
+                        },
+                        demoCount = workouts.count { it.source == "demo" }
                     )
                 }
             }
@@ -601,8 +608,15 @@ private fun ProfileScreen(metrics: List<ProfileMetricEntity>, onAdd: () -> Unit)
 }
 
 @Composable
-private fun SettingsScreen(context: Context, onBackup: () -> Unit, onRestore: () -> Unit) {
+private fun SettingsScreen(
+    context: Context,
+    onBackup: () -> Unit,
+    onRestore: () -> Unit,
+    onClearDemo: () -> Unit,
+    demoCount: Int
+) {
     var confirmRestore by remember { mutableStateOf(false) }
+    var confirmClearDemo by remember { mutableStateOf(false) }
     var distanceUnit by remember { mutableStateOf(context.getSharedPreferences("settings", Context.MODE_PRIVATE).getString("distance", "км") ?: "км") }
     var weightUnit by remember { mutableStateOf(context.getSharedPreferences("settings", Context.MODE_PRIVATE).getString("weight", "кг") ?: "кг") }
     var poolUnit by remember { mutableStateOf(context.getSharedPreferences("settings", Context.MODE_PRIVATE).getString("pool", "м") ?: "м") }
@@ -613,6 +627,20 @@ private fun SettingsScreen(context: Context, onBackup: () -> Unit, onRestore: ()
                     Text("Резервное копирование", fontWeight = FontWeight.Bold)
                     Button(onClick = onBackup, modifier = Modifier.fillMaxWidth()) { Text("Создать копию ZIP") }
                     OutlinedButton(onClick = { confirmRestore = true }, modifier = Modifier.fillMaxWidth()) { Text("Восстановить из ZIP") }
+                }
+            }
+        }
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("Тестовые данные", fontWeight = FontWeight.Bold)
+                    Text("Демонстрационных тренировок: $demoCount", color = Muted)
+                    OutlinedButton(
+                        onClick = { confirmClearDemo = true },
+                        enabled = demoCount > 0,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Удалить тестовые тренировки") }
+                    Text("Реальные и вручную добавленные тренировки не затрагиваются.", color = Muted, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
@@ -636,6 +664,13 @@ private fun SettingsScreen(context: Context, onBackup: () -> Unit, onRestore: ()
             }
         }
     }
+    if (confirmClearDemo) AlertDialog(
+        onDismissRequest = { confirmClearDemo = false },
+        title = { Text("Удалить тестовые данные?") },
+        text = { Text("Будут удалены только тренировки, созданные кнопкой демонстрационных данных, и связанные с ними записи. Импортированные и вручную созданные тренировки останутся.") },
+        confirmButton = { TextButton(onClick = { confirmClearDemo = false; onClearDemo() }) { Text("Удалить") } },
+        dismissButton = { TextButton(onClick = { confirmClearDemo = false }) { Text("Отмена") } }
+    )
     if (confirmRestore) AlertDialog(
         onDismissRequest = { confirmRestore = false },
         title = { Text("Восстановить резервную копию?") },
