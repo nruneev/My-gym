@@ -63,15 +63,15 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
-private val Bg = Color(0xFFFDFFF5)
-private val Panel = Color(0xFFFFFFFF)
-private val Green = Color(0xFF00FF00)
-private val AccentRed = Color(0xFFFF0000)
-private val AccentYellow = Color(0xFFFFFF00)
-private val AccentPurple = Color(0xFF800080)
+private val Bg = Color(0xFFF0F2ED)
+private val Panel = Color(0xFFFAFBF8)
+private val Green = Color(0xFF72B88A)
+private val AccentRed = Color(0xFFE45D62)
+private val AccentYellow = Color(0xFFE8C96D)
+private val AccentPurple = Color(0xFF9276A8)
 private val AccentBlue = Color(0xFF80BEFF)
-private val Muted = Color(0xFF62665F)
-private val Ink = Color(0xFF171717)
+private val Muted = Color(0xFF737A73)
+private val Ink = Color(0xFF252A27)
 private val sports = listOf("Велосипед", "Бег", "Плавание", "Силовая", "Другое")
 private val metricOptions = listOf("Вес" to "кг", "Рост" to "см", "Пульс покоя" to "уд/мин", "Максимальный пульс" to "уд/мин", "FTP" to "Вт", "Размер ноги" to "EU")
 
@@ -226,7 +226,7 @@ private fun MyGymApp() {
     }
     MaterialTheme(
         colorScheme = lightColorScheme(
-            background = Bg, surface = Panel, primary = AccentRed, onPrimary = Ink,
+            background = Bg, surface = Panel, primary = AccentBlue, onPrimary = Color(0xFF183047),
             onBackground = Ink, onSurface = Ink, secondary = AccentPurple,
             tertiary = AccentBlue, error = AccentRed
         ),
@@ -650,7 +650,7 @@ private fun ExercisesScreen(exercises: List<ExerciseEntity>, workouts: List<Work
                 }
             }
         }
-        item { OutlinedButton(onClick = onAdd, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Add, null); Text("Добавить упражнение") } }
+        item { OutlinedButton(onClick = onAdd, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentRed), border = androidx.compose.foundation.BorderStroke(1.dp, AccentRed)) { Icon(Icons.Default.Add, null); Text("Добавить упражнение") } }
     }
 }
 
@@ -891,7 +891,6 @@ private fun MetricChart(
                 Text("Макс. ${String.format(Locale.getDefault(), "%.1f", maxValue)} $unit", color = AccentRed, style = MaterialTheme.typography.labelMedium)
             }
             MetricLineChart(sorted, unit, timeLabels, Modifier.fillMaxWidth().height(176.dp))
-            Text("Время →     ·     Значения: $unit", color = Muted, style = MaterialTheme.typography.labelSmall)
         }
     }
 }
@@ -908,9 +907,9 @@ private fun MetricLineChart(
     val midValue = (minValue + maxValue) / 2f
     val firstTime = points.first().first
     Canvas(modifier) {
-        val left = 48.dp.toPx()
+        val left = 58.dp.toPx()
         val right = 8.dp.toPx()
-        val top = 10.dp.toPx()
+        val top = 18.dp.toPx()
         val bottom = 25.dp.toPx()
         val width = (size.width - left - right).coerceAtLeast(1f)
         val height = (size.height - top - bottom).coerceAtLeast(1f)
@@ -928,9 +927,11 @@ private fun MetricLineChart(
         val yLabels = listOf(maxValue, midValue, minValue)
         yLabels.forEach { value ->
             val py = y(value)
+            val label = String.format(Locale.getDefault(), "%.1f", value)
+            val labelWidth = axisPaint.measureText(label)
             drawContext.canvas.nativeCanvas.drawText(
-                String.format(Locale.getDefault(), "%.1f", value),
-                0f, py + 4.dp.toPx(), axisPaint
+                label,
+                left - 8.dp.toPx() - labelWidth, py + 4.dp.toPx(), axisPaint
             )
         }
         val midY = y(midValue)
@@ -941,7 +942,7 @@ private fun MetricLineChart(
             androidx.compose.ui.geometry.Offset(x, y(point.second))
         }
         for (index in 0 until coords.lastIndex) {
-            drawLine(AccentRed, coords[index], coords[index + 1], strokeWidth = 2.5.dp.toPx(), cap = StrokeCap.Round)
+            drawLine(AccentBlue, coords[index], coords[index + 1], strokeWidth = 2.5.dp.toPx(), cap = StrokeCap.Round)
         }
         val xLabels = listOf(points.first().first, points[points.size / 2].first, points.last().first)
         xLabels.forEachIndexed { index, timestamp ->
@@ -956,11 +957,6 @@ private fun MetricLineChart(
             val textWidth = axisPaint.measureText(label)
             drawContext.canvas.nativeCanvas.drawText(label, x - textWidth / 2f, size.height - 2.dp.toPx(), axisPaint)
         }
-        val unitPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.DKGRAY
-            textSize = 9.dp.toPx()
-        }
-        drawContext.canvas.nativeCanvas.drawText(unit, 0f, 9.dp.toPx(), unitPaint)
     }
 }
 
