@@ -181,6 +181,8 @@ private fun GymApp(context: Context) {
                                     Text(emoji(name), style = MaterialTheme.typography.headlineLarge)
                                     Text(name, fontWeight = FontWeight.Bold)
                                     Text(hint(name), color = Muted, style = MaterialTheme.typography.bodySmall)
+                                    Spacer(Modifier.height(8.dp))
+                                    TechniqueBlock(name)
                                     if (allSets.isNotEmpty()) {
                                         Spacer(Modifier.height(8.dp)); Text("Динамика веса", color = Green)
                                         MiniChart(allSets.mapNotNull { it.kg.replace(',', '.').toFloatOrNull() })
@@ -221,6 +223,8 @@ private fun ExerciseCard(entry: ExerciseEntry, onAddSet: () -> Unit, onRemove: (
                 IconButton(onClick = onRemove) { Icon(Icons.Default.Delete, "Удалить упражнение", tint = Color(0xFFFF7B72)) }
             }
             Text(hint(entry.name), color = Muted, style = MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.height(6.dp))
+            TechniqueBlock(entry.name)
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth()) {
                 Text("№", color = Muted, modifier = Modifier.weight(0.35f))
@@ -240,6 +244,51 @@ private fun ExerciseCard(entry: ExerciseEntry, onAddSet: () -> Unit, onRemove: (
         }
     }
 }
+@Composable
+private fun TechniqueBlock(name: String) {
+    var expanded by remember(name) { mutableStateOf(false) }
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF222D24)),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            TextButton(
+                onClick = { expanded = !expanded },
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+            ) {
+                Text("Техника выполнения", color = Green, modifier = Modifier.weight(1f))
+                Text(if (expanded) "−" else "+", color = Green, fontWeight = FontWeight.Bold)
+            }
+            if (expanded) {
+                Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
+                    Text(technique(name), color = Color.White, style = MaterialTheme.typography.bodySmall)
+                    Spacer(Modifier.height(8.dp))
+                    Text("Обрати внимание", color = Green, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
+                    Text(techniqueFocus(name), color = Muted, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+}
+
+private fun technique(name: String) = when {
+    name.startsWith("Гравитрон") -> "Встань на платформу, возьмись за брусья и опускайся контролируемо. Из нижней точки выжимай себя вверх без рывка, сохраняя устойчивое положение корпуса."
+    name.startsWith("Жим") -> "Сядь так, чтобы таз и спина плотно прилегали к спинке. Поставь стопы на платформу примерно на ширине плеч, плавно опускай платформу до комфортной глубины и выжимай её без резкого разгибания коленей."
+    name.startsWith("Сгибания") -> "Встань устойчиво, держи локти рядом с корпусом. Сгибай руки без раскачивания, поднимай гантели плавно и медленно опускай в исходное положение."
+    name.startsWith("Верхняя тяга") -> "Сядь, зафиксируй бёдра под валиками и возьмись за рукоять. Потяни её к верхней части груди, направляя локти вниз, затем плавно выпрями руки."
+    else -> "Сядь ровно и прижми спину к опоре. Слегка согнутыми руками плавно разводи рукояти в стороны, затем медленно верни их в исходное положение."
+}
+
+private fun techniqueFocus(name: String) = when {
+    name.startsWith("Гравитрон") -> "Не раскачивайся и не проваливай плечи. Двигайся в комфортной амплитуде; уменьшая противовес, постепенно повышай нагрузку."
+    name.startsWith("Жим") -> "Колени направлены туда же, куда носки. Не отрывай таз от сиденья и не блокируй колени в верхней точке."
+    name.startsWith("Сгибания") -> "Не помогай себе корпусом и не уводи локти вперёд. Запястья держи нейтрально, не бросай гантели вниз."
+    name.startsWith("Верхняя тяга") -> "Не отклоняй корпус назад и не тяни рукоять за голову. Не дёргай вес и не поднимай плечи к ушам."
+    else -> "Не поднимай плечи и не превращай движение в мах. Не выпрямляй локти полностью; выбирай вес, который позволяет сохранять контроль."
+}
+
 @Composable
 private fun NumberField(value: String, label: String, modifier: Modifier, onChange: (String) -> Unit) {
     OutlinedTextField(value = value, onValueChange = { onChange(it.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(6)) },
