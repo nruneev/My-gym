@@ -796,7 +796,20 @@ private fun AddMetricDialog(onDismiss: () -> Unit, onSave: (String, Double, Stri
 private fun UnitRow(title: String, selected: String, options: List<String>, onSelect: (String) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, modifier = Modifier.weight(1f))
-        options.forEach { option -> FilterChip(selected = selected == option, onClick = { onSelect(option) }, label = { Text(option) }) }
+        Row(Modifier.width(112.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            options.forEach { option ->
+                FilterChip(
+                    selected = selected == option,
+                    onClick = { onSelect(option) },
+                    modifier = Modifier.weight(1f),
+                    label = {
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Text(option, maxLines = 1)
+                        }
+                    }
+                )
+            }
+        }
     }
 }
 
