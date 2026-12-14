@@ -98,7 +98,7 @@ private fun MyGymApp() {
         if (uri != null) scope.launch {
             runCatching {
                 val parsed = FitImporter.parse(context, uri)                val existing = workouts.firstOrNull {
-                    it.sport == parsed.workout.sport &&
+                    (it.sport == parsed.workout.sport || it.sport == "Другое") &&
                         kotlin.math.abs(it.startTime - parsed.workout.startTime) < 5 * 60 * 1000 &&
                         kotlin.math.abs(it.durationSeconds - parsed.workout.durationSeconds) < 15 * 60
                 }
@@ -108,6 +108,8 @@ private fun MyGymApp() {
                     message = "Импортировано: ${parsed.workout.sport}"
                 } else {
                     val merged = existing.copy(
+                        sport = parsed.workout.sport,
+                        subtype = parsed.workout.subtype,
                         durationSeconds = parsed.workout.durationSeconds.takeIf { it > 0 } ?: existing.durationSeconds,
                         activeSeconds = parsed.workout.activeSeconds.takeIf { it > 0 } ?: existing.activeSeconds,
                         distanceMeters = parsed.workout.distanceMeters ?: existing.distanceMeters,
