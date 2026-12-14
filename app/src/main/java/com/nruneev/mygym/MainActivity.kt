@@ -381,7 +381,13 @@ private fun StatisticsScreen(
                                         else -> 4
                                     }
                                     Box(Modifier.weight(1f).aspectRatio(1f).background(
-                                        listOf(Color(0xFFE9E9E2), AccentBlue, AccentPurple, AccentRed, Green)[level],
+                                        listOf(
+                                            Color(0xFFE9E9E2),
+                                            AccentBlue.copy(alpha = 0.22f),
+                                            AccentBlue.copy(alpha = 0.40f),
+                                            AccentBlue.copy(alpha = 0.64f),
+                                            AccentBlue
+                                        )[level],
                                         RoundedCornerShape(4.dp)
                                     ), contentAlignment = Alignment.Center) {
                                         if (day > 0) Text(day.toString(), style = MaterialTheme.typography.labelSmall, color = if (level >= 3) Bg else Color.White)
@@ -399,13 +405,20 @@ private fun StatisticsScreen(
                     Column(Modifier.padding(16.dp)) {
                         Text("Время по видам спорта", fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(16.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
                             DonutChart(
                                 sportsDuration.map { it.second.toFloat() },
-                                Modifier.padding(6.dp).size(132.dp),
-                                monochrome = true
+                                Modifier.size(112.dp),
+                                colors = sportsDuration.map { sportColor(it.first) }
                             )
-                            Column(Modifier.padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Column(
+                                Modifier.weight(1f).padding(start = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(9.dp)
+                            ) {
                                 sportsDuration.forEach { (sport, seconds) ->
                                     SportLegendRow(
                                         sport = sport,
@@ -426,13 +439,20 @@ private fun StatisticsScreen(
                         Spacer(Modifier.height(16.dp))
                         if (avgHr.isEmpty()) Text("Нет тренировок с пульсом за этот месяц", color = Muted)
                         if (avgHr.isNotEmpty()) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
                                 DonutChart(
                                     avgHr.map { it.second.toFloat() },
-                                    Modifier.padding(8.dp).size(128.dp),
+                                    Modifier.size(112.dp),
                                     colors = avgHr.map { sportColor(it.first) }
                                 )
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Column(
+                                    Modifier.weight(1f).padding(start = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(9.dp)
+                                ) {
                                     avgHr.forEach { (sport, hr) ->
                                         SportLegendRow(
                                             sport = sport,
@@ -894,11 +914,28 @@ private fun UnitRow(title: String, selected: String, options: List<String>, onSe
 
 @Composable
 private fun SportLegendRow(sport: String, value: String, color: Color) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Box(Modifier.size(9.dp).background(color, RoundedCornerShape(50)))
-        Spacer(Modifier.width(8.dp))
-        Text(sport, modifier = Modifier.weight(1f), color = Ink, style = MaterialTheme.typography.bodySmall)
-        Text(value, color = Muted, style = MaterialTheme.typography.labelSmall)
+        Spacer(Modifier.width(7.dp))
+        Text(
+            sport,
+            modifier = Modifier.weight(1f),
+            color = Ink,
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 1,
+            softWrap = false
+        )
+        Spacer(Modifier.width(5.dp))
+        Text(
+            value,
+            color = Muted,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+            softWrap = false
+        )
     }
 }
 
@@ -906,7 +943,6 @@ private fun SportLegendRow(sport: String, value: String, color: Color) {
 private fun DonutChart(
     values: List<Float>,
     modifier: Modifier = Modifier,
-    monochrome: Boolean = false,
     colors: List<Color> = emptyList()
 ) {
     Canvas(modifier) {
@@ -916,7 +952,6 @@ private fun DonutChart(
             val sweep = value / total * 360f
             val color = when {
                 colors.isNotEmpty() -> colors[i % colors.size]
-                monochrome -> activityShade(i)
                 else -> listOf(AccentBlue, Green, AccentYellow, AccentPurple)[i % 4]
             }
             drawArc(color, angle, sweep, false, style = Stroke(width = 22.dp.toPx(), cap = StrokeCap.Butt))
