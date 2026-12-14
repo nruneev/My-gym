@@ -71,11 +71,18 @@ object FitImporter {
                         avgPower = value(mesg, "avg_power")?.toInt() ?: avgPower
                         maxPower = value(mesg, "max_power")?.toInt() ?: maxPower
                         val rawSport = mesg.getField("sport")?.getValue(0)?.toString()?.lowercase().orEmpty()
+                        val normalizedSport = rawSport.replace('-', '_').replace(' ', '_')
+                        val normalizedSubSport = subtype.lowercase().replace('-', '_').replace(' ', '_')
+                        val sportText = "$normalizedSport $normalizedSubSport"
                         sport = when {
-                            "cycling" in rawSport || "biking" in rawSport -> "Велосипед"
-                            "running" in rawSport -> "Бег"
-                            "swimming" in rawSport -> "Плавание"
-                            "training" in rawSport || "fitness" in rawSport -> "Силовая"
+                            listOf("cycling", "biking", "bike", "road", "gravel", "mountain", "mtb", "indoor_cycling", "spinning", "virtual_cycling")
+                                .any { it in sportText } -> "Велосипед"
+                            listOf("running", "run", "trail_running", "treadmill")
+                                .any { it in sportText } -> "Бег"
+                            listOf("swimming", "swim", "open_water")
+                                .any { it in sportText } -> "Плавание"
+                            listOf("training", "fitness", "strength", "workout")
+                                .any { it in sportText } -> "Силовая"
                             else -> "Другое"
                         }
                         subtype = mesg.getField("sub_sport")?.getValue(0)?.toString().orEmpty()
