@@ -857,7 +857,7 @@ private fun UnitRow(title: String, selected: String, options: List<String>, onSe
 
 @Composable
 private fun DonutChart(values: List<Float>, modifier: Modifier = Modifier) {
-    val colors = listOf(Green, Color(0xFF65A6D9), Color(0xFFE7B65C), Color(0xFFB18AD8), Color(0xFF6FC2A4))
+    val colors = listOf(AccentRed, Green, AccentYellow, AccentPurple, AccentBlue)
     Canvas(modifier) {
         val total = values.sum().takeIf { it > 0f } ?: return@Canvas
         var angle = -90f
@@ -907,11 +907,6 @@ private fun MetricLineChart(
     val maxValue = points.maxOf { it.second }
     val midValue = (minValue + maxValue) / 2f
     val firstTime = points.first().first
-    val lastTime = points.last().first
-    val formatter = remember(timeLabels) {
-        DateTimeFormatter.ofPattern(if (timeLabels) "dd.MM" else "mm:ss", Locale.getDefault())
-            .withZone(ZoneId.systemDefault())
-    }
     Canvas(modifier) {
         val left = 48.dp.toPx()
         val right = 8.dp.toPx()
@@ -930,12 +925,6 @@ private fun MetricLineChart(
             strokeWidth = 1.dp.toPx()
             pathEffect = android.graphics.DashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()), 0f)
         }
-        val linePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.RED
-            strokeWidth = 2.5.dp.toPx()
-            strokeCap = android.graphics.Paint.Cap.ROUND
-            style = android.graphics.Paint.Style.STROKE
-        }
         val yLabels = listOf(maxValue, midValue, minValue)
         yLabels.forEach { value ->
             val py = y(value)
@@ -946,8 +935,9 @@ private fun MetricLineChart(
         }
         val midY = y(midValue)
         drawContext.canvas.nativeCanvas.drawLine(left, midY, left + width, midY, gridPaint)
+        val timeSpan = (points.last().first - firstTime).takeIf { it > 0L } ?: 1L
         val coords = points.mapIndexed { index, point ->
-            val x = left + width * index / (points.size - 1)
+            val x = left + width * ((point.first - firstTime).toFloat() / timeSpan.toFloat())
             androidx.compose.ui.geometry.Offset(x, y(point.second))
         }
         for (index in 0 until coords.lastIndex) {
@@ -955,7 +945,7 @@ private fun MetricLineChart(
         }
         val xLabels = listOf(points.first().first, points[points.size / 2].first, points.last().first)
         xLabels.forEachIndexed { index, timestamp ->
-            val x = left + width * index / 2f
+            val x = left + width * ((timestamp - firstTime).toFloat() / timeSpan.toFloat())
             val label = if (timeLabels) {
                 DateTimeFormatter.ofPattern("dd.MM", Locale.getDefault()).withZone(ZoneId.systemDefault())
                     .format(Instant.ofEpochMilli(timestamp))
