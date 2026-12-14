@@ -30,6 +30,22 @@ interface WorkoutDao {
     @Query("DELETE FROM workouts WHERE id = :id")
     suspend fun deleteWorkout(id: String)
 
+    @Query("DELETE FROM workout_samples WHERE workoutId IN (SELECT id FROM workouts WHERE source = 'demo')")
+    suspend fun deleteDemoSamples()
+
+    @Query("DELETE FROM exercise_sets WHERE workoutId IN (SELECT id FROM workouts WHERE source = 'demo')")
+    suspend fun deleteDemoExerciseSets()
+
+    @Query("DELETE FROM workouts WHERE source = 'demo'")
+    suspend fun deleteDemoWorkouts()
+
+    @Transaction
+    suspend fun clearDemoData() {
+        deleteDemoSamples()
+        deleteDemoExerciseSets()
+        deleteDemoWorkouts()
+    }
+
     @Query("SELECT * FROM exercises ORDER BY name")
     fun observeExercises(): Flow<List<ExerciseEntity>>
 
