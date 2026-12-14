@@ -6,6 +6,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -13,6 +14,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -36,8 +39,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.nruneev.mygym.data.*
@@ -57,10 +63,15 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
-private val Bg = Color(0xFF101411)
-private val Panel = Color(0xFF1B231D)
-private val Green = Color(0xFF9BE36D)
-private val Muted = Color(0xFF9BA99C)
+private val Bg = Color(0xFFFDFFF5)
+private val Panel = Color(0xFFFFFFFF)
+private val Green = Color(0xFF00FF00)
+private val AccentRed = Color(0xFFFF0000)
+private val AccentYellow = Color(0xFFFFFF00)
+private val AccentPurple = Color(0xFF800080)
+private val AccentBlue = Color(0xFF80BEFF)
+private val Muted = Color(0xFF62665F)
+private val Ink = Color(0xFF171717)
 private val sports = listOf("Велосипед", "Бег", "Плавание", "Силовая", "Другое")
 private val metricOptions = listOf("Вес" to "кг", "Рост" to "см", "Пульс покоя" to "уд/мин", "Максимальный пульс" to "уд/мин", "FTP" to "Вт", "Размер ноги" to "EU")
 
@@ -190,13 +201,40 @@ private fun MyGymApp() {
         }
     }
 
-    MaterialTheme(colorScheme = darkColorScheme(
-        background = Bg, surface = Panel, primary = Green, onPrimary = Color(0xFF172012),
-        onBackground = Color.White, onSurface = Color.White, secondary = Muted
-    )) {
+    val baseTypography = Typography()
+    val gymTypography = baseTypography.copy(
+        bodyLarge = baseTypography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+        bodyMedium = baseTypography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+        bodySmall = baseTypography.bodySmall.copy(fontWeight = FontWeight.Medium),
+        titleLarge = baseTypography.titleLarge.copy(fontWeight = FontWeight.Bold),
+        titleMedium = baseTypography.titleMedium.copy(fontWeight = FontWeight.Bold),
+        titleSmall = baseTypography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+        labelLarge = baseTypography.labelLarge.copy(fontWeight = FontWeight.Bold),
+        labelMedium = baseTypography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+        labelSmall = baseTypography.labelSmall.copy(fontWeight = FontWeight.Medium)
+    )
+    BackHandler(enabled = true) {
+        when {
+            message != null -> message = null
+            showAddWorkout -> showAddWorkout = false
+            showAddExercise -> showAddExercise = false
+            showMetric -> showMetric = false
+            selectedWorkout != null -> selectedWorkout = null
+            tab != 0 -> tab = 0
+            else -> Unit
+        }
+    }
+    MaterialTheme(
+        colorScheme = lightColorScheme(
+            background = Bg, surface = Panel, primary = AccentRed, onPrimary = Ink,
+            onBackground = Ink, onSurface = Ink, secondary = AccentPurple,
+            tertiary = AccentBlue, error = AccentRed
+        ),
+        typography = gymTypography
+    ) {
         Scaffold(
             containerColor = Bg,
-            bottomBar = {                NavigationBar(containerColor = Panel) {
+            bottomBar = {                NavigationBar(containerColor = Panel, contentColor = Ink) {
                     NavigationBarItem(selected = tab == 0, onClick = { tab = 0; selectedWorkout = null }, icon = { Icon(Icons.Default.Analytics, null) }, label = { Text("Статистика") })
                     NavigationBarItem(selected = tab == 1, onClick = { tab = 1; selectedWorkout = null }, icon = { Icon(Icons.Default.History, null) }, label = { Text("Тренировки") })
                     NavigationBarItem(selected = tab == 2, onClick = { tab = 2; selectedWorkout = null }, icon = { Icon(Icons.Default.FitnessCenter, null) }, label = { Text("Упражнения") })
@@ -208,7 +246,7 @@ private fun MyGymApp() {
             Column(Modifier.fillMaxSize().padding(padding)) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("MY GYM", color = Green, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        Text("MY GYM", color = AccentRed, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                         Text(
                             if (selectedWorkout != null) "Тренировка" else listOf("Статистика", "Тренировки", "Упражнения", "Профиль", "Настройки")[tab],
                             style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold
@@ -319,7 +357,7 @@ private fun StatisticsScreen(
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             item {
-                Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel, contentColor = Ink)) {
                     Column(Modifier.padding(16.dp)) {
                         Text("Активность", fontWeight = FontWeight.Bold)
                         Text("${totalMinutes / 60} ч ${totalMinutes % 60} мин за месяц", color = Green, style = MaterialTheme.typography.headlineSmall)
@@ -338,7 +376,7 @@ private fun StatisticsScreen(
                                         else -> 4
                                     }
                                     Box(Modifier.weight(1f).aspectRatio(1f).background(
-                                        listOf(Color(0xFF26312A), Color(0xFF355333), Color(0xFF4E7B43), Color(0xFF78B957), Green)[level],
+                                        listOf(Color(0xFFE9E9E2), AccentBlue, AccentPurple, AccentRed, Green)[level],
                                         RoundedCornerShape(4.dp)
                                     ), contentAlignment = Alignment.Center) {
                                         if (day > 0) Text(day.toString(), style = MaterialTheme.typography.labelSmall, color = if (level >= 3) Bg else Color.White)
@@ -360,7 +398,7 @@ private fun StatisticsScreen(
                             DonutChart(sportsDuration.map { it.second.toFloat() }, Modifier.padding(6.dp).size(132.dp))
                             Column(Modifier.padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                 sportsDuration.forEach { (sport, seconds) ->
-                                    Text("$sport · ${seconds / 3600}ч ${seconds % 3600 / 60}м", color = Color.White, style = MaterialTheme.typography.bodySmall)
+                                    Text("$sport · ${seconds / 3600}ч ${seconds % 3600 / 60}м", color = Ink, style = MaterialTheme.typography.bodySmall)
                                 }
                                 if (sportsDuration.isEmpty()) Text("Пока нет данных", color = Muted)
                             }
@@ -389,20 +427,36 @@ private fun StatisticsScreen(
                 Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                     Column(Modifier.padding(16.dp)) {
                         Text("Прогресс", fontWeight = FontWeight.Bold)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
                             listOf("Длительность", "Дистанция", "Пульс", "Мощность").forEach { m ->
-                                FilterChip(selected = selectedMetric == m, onClick = { onMetric(m) }, label = { Text(m) })
+                                FilterChip(selected = selectedMetric == m, onClick = { onMetric(m) }, label = { Text(m, maxLines = 1, softWrap = false) })
                             }
                         }
-                        val chartValues = monthWorkouts.sortedBy { it.startTime }.mapNotNull {
-                            when (selectedMetric) {                                "Дистанция" -> it.distanceMeters?.div(1000.0)?.toFloat()
-                                "Пульс" -> it.avgHeartRate?.toFloat()
-                                "Мощность" -> it.avgPower?.toFloat()
-                                else -> it.activeSeconds.div(60).toFloat()
-                            }
+                        val chartUnit = when (selectedMetric) {
+                            "Дистанция" -> "км"
+                            "Пульс" -> "уд/мин"
+                            "Мощность" -> "Вт"
+                            else -> "мин"
                         }
-                        SimpleLineChart(chartValues, Modifier.fillMaxWidth().height(120.dp))
-                        Text("Значения тренировок за выбранный месяц", color = Muted, style = MaterialTheme.typography.labelSmall)
+                        val chartValues = monthWorkouts.sortedBy { it.startTime }.mapNotNull { workout ->
+                            val value = when (selectedMetric) {
+                                "Дистанция" -> workout.distanceMeters?.div(1000.0)?.toFloat()
+                                "Пульс" -> workout.avgHeartRate?.toFloat()
+                                "Мощность" -> workout.avgPower?.toFloat()
+                                else -> workout.activeSeconds.takeIf { it > 0 }?.div(60f)
+                            }
+                            value?.let { workout.startTime to it }
+                        }
+                        if (chartValues.size > 1) MetricChart(
+                            title = selectedMetric,
+                            unit = chartUnit,
+                            points = chartValues,
+                            timeLabels = true
+                        ) else Text("Недостаточно данных для графика", color = Muted)
+                        Text("Минимум · среднее · максимум; даты тренировок по горизонтали", color = Muted, style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
@@ -512,17 +566,17 @@ private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, onMessage: (
                 }
             }
         }
-        val heartRateValues = orderedSamples.mapNotNull { it.heartRate?.toFloat() }
-        val powerValues = orderedSamples.mapNotNull { it.power?.toFloat() }
-        val speedValues = orderedSamples.mapNotNull { it.speedMetersPerSecond?.times(3.6)?.toFloat() }
-        val cadenceValues = orderedSamples.mapNotNull { it.cadence?.toFloat() }
-        val altitudeChartValues = orderedSamples.mapNotNull { it.altitudeMeters?.toFloat() }
+        val heartRatePoints = orderedSamples.mapNotNull { s -> s.heartRate?.toFloat()?.let { s.timestamp to it } }
+        val powerPoints = orderedSamples.mapNotNull { s -> s.power?.toFloat()?.let { s.timestamp to it } }
+        val speedPoints = orderedSamples.mapNotNull { s -> s.speedMetersPerSecond?.times(3.6)?.toFloat()?.let { s.timestamp to it } }
+        val cadencePoints = orderedSamples.mapNotNull { s -> s.cadence?.toFloat()?.let { s.timestamp to it } }
+        val altitudePoints = orderedSamples.mapNotNull { s -> s.altitudeMeters?.toFloat()?.let { s.timestamp to it } }
 
-        if (heartRateValues.size > 1) item { MetricChart("Пульс", "уд/мин", heartRateValues) }
-        if (powerValues.size > 1) item { MetricChart("Мощность", "Вт", powerValues) }
-        if (speedValues.size > 1) item { MetricChart("Скорость", "км/ч", speedValues) }
-        if (cadenceValues.size > 1) item { MetricChart("Каденс", "об/мин", cadenceValues) }
-        if (altitudeChartValues.size > 1) item { MetricChart("Высота", "м", altitudeChartValues) }
+        if (heartRatePoints.size > 1) item { MetricChart("Пульс", "уд/мин", heartRatePoints) }
+        if (powerPoints.size > 1) item { MetricChart("Мощность", "Вт", powerPoints) }
+        if (speedPoints.size > 1) item { MetricChart("Скорость", "км/ч", speedPoints) }
+        if (cadencePoints.size > 1) item { MetricChart("Каденс", "об/мин", cadencePoints) }
+        if (altitudePoints.size > 1) item { MetricChart("Высота", "м", altitudePoints) }
         if (workout.sport == "Силовая") item {
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Column(Modifier.padding(16.dp)) {
@@ -816,22 +870,110 @@ private fun DonutChart(values: List<Float>, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun MetricChart(title: String, unit: String, values: List<Float>) {
-    if (values.size < 2) return
+private fun MetricChart(
+    title: String,
+    unit: String,
+    points: List<Pair<Long, Float>>,
+    timeLabels: Boolean = false
+) {
+    if (points.size < 2) return
+    val sorted = points.sortedBy { it.first }
+    val values = sorted.map { it.second }
     val minValue = values.minOrNull() ?: return
     val maxValue = values.maxOrNull() ?: return
-    Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val middleValue = (minValue + maxValue) / 2f
+    Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel, contentColor = Ink)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, fontWeight = FontWeight.Bold)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Мин. ${String.format(Locale.getDefault(), "%.1f", minValue)} $unit", color = Muted, style = MaterialTheme.typography.bodySmall)
-                Text("Макс. ${String.format(Locale.getDefault(), "%.1f", maxValue)} $unit", color = Muted, style = MaterialTheme.typography.bodySmall)
+                Text("Мин. ${String.format(Locale.getDefault(), "%.1f", minValue)} $unit", color = AccentBlue, style = MaterialTheme.typography.labelMedium)
+                Text("Ср. ${String.format(Locale.getDefault(), "%.1f", middleValue)} $unit", color = AccentPurple, style = MaterialTheme.typography.labelMedium)
+                Text("Макс. ${String.format(Locale.getDefault(), "%.1f", maxValue)} $unit", color = AccentRed, style = MaterialTheme.typography.labelMedium)
             }
-            SimpleLineChart(values, Modifier.fillMaxWidth().height(130.dp).padding(horizontal = 6.dp, vertical = 4.dp))
-            Text("Единицы измерения: $unit", color = Muted, style = MaterialTheme.typography.labelSmall)
+            MetricLineChart(sorted, unit, timeLabels, Modifier.fillMaxWidth().height(176.dp))
+            Text("Время →     ·     Значения: $unit", color = Muted, style = MaterialTheme.typography.labelSmall)
         }
     }
 }
+
+@Composable
+private fun MetricLineChart(
+    points: List<Pair<Long, Float>>,
+    unit: String,
+    timeLabels: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val minValue = points.minOf { it.second }
+    val maxValue = points.maxOf { it.second }
+    val midValue = (minValue + maxValue) / 2f
+    val firstTime = points.first().first
+    val lastTime = points.last().first
+    val formatter = remember(timeLabels) {
+        DateTimeFormatter.ofPattern(if (timeLabels) "dd.MM" else "mm:ss", Locale.getDefault())
+            .withZone(ZoneId.systemDefault())
+    }
+    Canvas(modifier) {
+        val left = 48.dp.toPx()
+        val right = 8.dp.toPx()
+        val top = 10.dp.toPx()
+        val bottom = 25.dp.toPx()
+        val width = (size.width - left - right).coerceAtLeast(1f)
+        val height = (size.height - top - bottom).coerceAtLeast(1f)
+        val range = (maxValue - minValue).takeIf { it > 0f } ?: 1f
+        fun y(value: Float) = top + height - ((value - minValue) / range) * height
+        val axisPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.DKGRAY
+            textSize = 10.dp.toPx()
+        }
+        val gridPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.LTGRAY
+            strokeWidth = 1.dp.toPx()
+            pathEffect = android.graphics.DashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()), 0f)
+        }
+        val linePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.RED
+            strokeWidth = 2.5.dp.toPx()
+            strokeCap = android.graphics.Paint.Cap.ROUND
+            style = android.graphics.Paint.Style.STROKE
+        }
+        val yLabels = listOf(maxValue, midValue, minValue)
+        yLabels.forEach { value ->
+            val py = y(value)
+            drawContext.canvas.nativeCanvas.drawText(
+                String.format(Locale.getDefault(), "%.1f", value),
+                0f, py + 4.dp.toPx(), axisPaint
+            )
+        }
+        val midY = y(midValue)
+        drawContext.canvas.nativeCanvas.drawLine(left, midY, left + width, midY, gridPaint)
+        val coords = points.mapIndexed { index, point ->
+            val x = left + width * index / (points.size - 1)
+            androidx.compose.ui.geometry.Offset(x, y(point.second))
+        }
+        for (index in 0 until coords.lastIndex) {
+            drawLine(AccentRed, coords[index], coords[index + 1], strokeWidth = 2.5.dp.toPx(), cap = StrokeCap.Round)
+        }
+        val xLabels = listOf(points.first().first, points[points.size / 2].first, points.last().first)
+        xLabels.forEachIndexed { index, timestamp ->
+            val x = left + width * index / 2f
+            val label = if (timeLabels) {
+                DateTimeFormatter.ofPattern("dd.MM", Locale.getDefault()).withZone(ZoneId.systemDefault())
+                    .format(Instant.ofEpochMilli(timestamp))
+            } else {
+                val elapsed = ((timestamp - firstTime).coerceAtLeast(0L) / 1000L)
+                String.format(Locale.getDefault(), "%d:%02d", elapsed / 60, elapsed % 60)
+            }
+            val textWidth = axisPaint.measureText(label)
+            drawContext.canvas.nativeCanvas.drawText(label, x - textWidth / 2f, size.height - 2.dp.toPx(), axisPaint)
+        }
+        val unitPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.DKGRAY
+            textSize = 9.dp.toPx()
+        }
+        drawContext.canvas.nativeCanvas.drawText(unit, 0f, 9.dp.toPx(), unitPaint)
+    }
+}
+
 
 @Composable
 private fun SimpleLineChart(values: List<Float>, modifier: Modifier = Modifier) {
