@@ -3,8 +3,6 @@ package com.nruneev.mygym
 import android.content.Context
 import android.net.Uri
 import android.os.Bundle
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -42,7 +40,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import com.nruneev.mygym.data.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
@@ -515,26 +512,17 @@ private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, onMessage: (
                 }
             }
         }
-        if (samples.any { it.heartRate != null }) item {
-            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Пульс по ходу тренировки", fontWeight = FontWeight.Bold)
-                    SimpleLineChart(orderedSamples.mapNotNull { it.heartRate?.toFloat() }, Modifier.fillMaxWidth().height(120.dp).padding(horizontal = 6.dp, vertical = 4.dp))
-                }
-            }
-        }
-        if (orderedSamples.count { it.latitude != null && it.longitude != null } > 1) item {
-            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Маршрут", fontWeight = FontWeight.Bold)
-                    RouteMap(orderedSamples.filter { it.latitude != null && it.longitude != null }, Modifier.fillMaxWidth().height(240.dp))
-                    if (altitudeValues.size > 1) {
-                        Text("Профиль высоты", color = Muted, fontWeight = FontWeight.SemiBold)
-                        SimpleLineChart(altitudeValues.map { it.toFloat() }, Modifier.fillMaxWidth().height(90.dp).padding(horizontal = 6.dp, vertical = 4.dp))
-                    }
-                }
-            }
-        }
+        val heartRateValues = orderedSamples.mapNotNull { it.heartRate?.toFloat() }
+        val powerValues = orderedSamples.mapNotNull { it.power?.toFloat() }
+        val speedValues = orderedSamples.mapNotNull { it.speedMetersPerSecond?.times(3.6)?.toFloat() }
+        val cadenceValues = orderedSamples.mapNotNull { it.cadence?.toFloat() }
+        val altitudeChartValues = orderedSamples.mapNotNull { it.altitudeMeters?.toFloat() }
+
+        if (heartRateValues.size > 1) item { MetricChart("Пульс", "уд/мин", heartRateValues) }
+        if (powerValues.size > 1) item { MetricChart("Мощность", "Вт", powerValues) }
+        if (speedValues.size > 1) item { MetricChart("Скорость", "км/ч", speedValues) }
+        if (cadenceValues.size > 1) item { MetricChart("Каденс", "об/мин", cadenceValues) }
+        if (altitudeChartValues.size > 1) item { MetricChart("Высота", "м", altitudeChartValues) }
         if (workout.sport == "Силовая") item {
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Column(Modifier.padding(16.dp)) {
@@ -828,6 +816,24 @@ private fun DonutChart(values: List<Float>, modifier: Modifier = Modifier) {
 }
 
 @Composable
+private fun MetricChart(title: String, unit: String, values: List<Float>) {
+    if (values.size < 2) return
+    val minValue = values.minOrNull() ?: return
+    val maxValue = values.maxOrNull() ?: return
+    Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(title, fontWeight = FontWeight.Bold)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Мин. ${String.format(Locale.getDefault(), "%.1f", minValue)} $unit", color = Muted, style = MaterialTheme.typography.bodySmall)
+                Text("Макс. ${String.format(Locale.getDefault(), "%.1f", maxValue)} $unit", color = Muted, style = MaterialTheme.typography.bodySmall)
+            }
+            SimpleLineChart(values, Modifier.fillMaxWidth().height(130.dp).padding(horizontal = 6.dp, vertical = 4.dp))
+            Text("Единицы измерения: $unit", color = Muted, style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+
+@Composable
 private fun SimpleLineChart(values: List<Float>, modifier: Modifier = Modifier) {
     Canvas(modifier) {
         if (values.size < 2) return@Canvas
@@ -850,85 +856,6 @@ private fun SimpleLineChart(values: List<Float>, modifier: Modifier = Modifier) 
         pts.forEach { drawCircle(Green, 1.1.dp.toPx(), it) }
     }
 }
-
-@Composable
-private fun RouteMap(samples: List<WorkoutSampleEntity>, modifier: Modifier = Modifier) {
-    val points = samples.mapNotNull { sample ->
-        val lat = sample.latitude
-        val lon = sample.longitude
-        if (lat != null && lon != null && lat in -90.0..90.0 && lon in -180.0..180.0) "[$lat,$lon]" else null
-    }
-    val coords = points.joinToString(",")
-    AndroidView(modifier = modifier, factory = { ctx ->
-        WebView(ctx).apply {
-            setBackgroundColor(android.graphics.Color.rgb(16, 20, 17))
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.loadsImagesAutomatically = true
-            webViewClient = WebViewClient()
-            val html = """
-                <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
-                <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"/>
-                <style>
-                  html,body,#map{height:100%;width:100%;margin:0;background:#101411}
-                  #status{position:absolute;z-index:1000;top:10px;left:10px;right:10px;padding:8px;
-                    color:#ffffff;background:rgba(16,20,17,.88);font:14px sans-serif;border-radius:6px}
-                </style>
-                </head><body><div id="map"></div><div id="status">Загрузка карты…</div>
-                <script>
-                function showStatus(text) {
-                    const el = document.getElementById('status');
-                    if (el) el.textContent = text;
-                }
-                function startMap() {
-                  try {
-                    const pts = [$coords];
-                    if (!pts.length) throw new Error('В тренировке нет GPS-координат');
-                    if (typeof L === 'undefined') throw new Error('Картографический модуль не загрузился');
-                    const map = L.map('map', {zoomControl:true});
-                    const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-                      maxZoom:19, attribution:'© OpenStreetMap'
-                    }).addTo(map);
-                    const route = L.polyline(pts, {color:'#9be36d', weight:5, opacity:1}).addTo(map);
-                    L.circleMarker(pts[0], {radius:5,color:'#ffffff',fillColor:'#9be36d',fillOpacity:1}).addTo(map);
-                    L.circleMarker(pts[pts.length-1], {radius:5,color:'#ffffff',fillColor:'#e7b65c',fillOpacity:1}).addTo(map);
-                    map.fitBounds(route.getBounds(), {padding:[20,20]});
-                    let tileErrors = 0;
-                    tiles.on('tileerror', function() { tileErrors++; });
-                    tiles.on('load', function() {
-                      const el = document.getElementById('status');
-                      if (el) el.remove();
-                    });
-                    setTimeout(function() {
-                      if (document.getElementById('status')) {
-                        showStatus(tileErrors > 0
-                          ? 'Маршрут построен, но подложка карты недоступна. Проверь подключение к интернету.'
-                          : 'Карта загружается слишком долго. Проверь подключение к интернету.');
-                      }
-                    }, 8000);
-                  } catch (error) {
-                    showStatus(error.message || 'Не удалось отобразить маршрут');
-                  }
-                }
-                function loadLeaflet(url, fallback) {
-                  const script = document.createElement('script');
-                  script.src = url;
-                  script.onload = startMap;
-                  script.onerror = function() {
-                    if (fallback) loadLeaflet(fallback, null);
-                    else showStatus('Не удалось загрузить карту. Проверь подключение к интернету.');
-                  };
-                  document.head.appendChild(script);
-                }
-                loadLeaflet('https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js',
-                            'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js');
-                </script></body></html>
-            """.trimIndent()
-            loadDataWithBaseURL("https://www.openstreetmap.org/", html, "text/html", "UTF-8", null)
-        }
-    })
-}
-
 
 private suspend fun migrateLegacySessions(context: Context, dao: WorkoutDao) {
     val raw = context.getSharedPreferences("mygym", Context.MODE_PRIVATE).getString("sessions", "[]") ?: "[]"
