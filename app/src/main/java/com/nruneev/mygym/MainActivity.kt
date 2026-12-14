@@ -97,9 +97,8 @@ private fun MyGymApp() {
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) scope.launch {
             runCatching {
-                val parsed = FitImporter.parse(context, uri)
-                val existing = workouts.firstOrNull {
-                    it.sport == parsed.workout.sport &&
+                val parsed = FitImporter.parse(context, uri)                val existing = workouts.firstOrNull {
+                    (it.sport == parsed.workout.sport || it.sport == "Другое") &&
                         kotlin.math.abs(it.startTime - parsed.workout.startTime) < 5 * 60 * 1000 &&
                         kotlin.math.abs(it.durationSeconds - parsed.workout.durationSeconds) < 15 * 60
                 }
@@ -109,6 +108,8 @@ private fun MyGymApp() {
                     message = "Импортировано: ${parsed.workout.sport}"
                 } else {
                     val merged = existing.copy(
+                        sport = parsed.workout.sport,
+                        subtype = parsed.workout.subtype,
                         durationSeconds = parsed.workout.durationSeconds.takeIf { it > 0 } ?: existing.durationSeconds,
                         activeSeconds = parsed.workout.activeSeconds.takeIf { it > 0 } ?: existing.activeSeconds,
                         distanceMeters = parsed.workout.distanceMeters ?: existing.distanceMeters,
@@ -197,8 +198,7 @@ private fun MyGymApp() {
     )) {
         Scaffold(
             containerColor = Bg,
-            bottomBar = {
-                NavigationBar(containerColor = Panel) {
+            bottomBar = {                NavigationBar(containerColor = Panel) {
                     NavigationBarItem(selected = tab == 0, onClick = { tab = 0; selectedWorkout = null }, icon = { Icon(Icons.Default.Analytics, null) }, label = { Text("Статистика") })
                     NavigationBarItem(selected = tab == 1, onClick = { tab = 1; selectedWorkout = null }, icon = { Icon(Icons.Default.History, null) }, label = { Text("Тренировки") })
                     NavigationBarItem(selected = tab == 2, onClick = { tab = 2; selectedWorkout = null }, icon = { Icon(Icons.Default.FitnessCenter, null) }, label = { Text("Упражнения") })
@@ -297,8 +297,7 @@ private fun StatisticsScreen(
     val activeByDay = workouts.filter { it.activeSeconds > 0 }.groupBy {
         Instant.ofEpochMilli(it.startTime).atZone(ZoneId.systemDefault()).toLocalDate()
     }.mapValues { it.value.sumOf { w -> w.activeSeconds } }
-    val values = activeByDay.values.sorted()
-    val thresholds = if (values.isEmpty()) listOf(0L, 0L, 0L, 0L) else listOf(
+    val values = activeByDay.values.sorted()    val thresholds = if (values.isEmpty()) listOf(0L, 0L, 0L, 0L) else listOf(
         values[(values.size * .25).toInt().coerceAtMost(values.lastIndex)],
         values[(values.size * .50).toInt().coerceAtMost(values.lastIndex)],
         values[(values.size * .75).toInt().coerceAtMost(values.lastIndex)],
@@ -321,7 +320,7 @@ private fun StatisticsScreen(
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             item {
-                Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                     Column(Modifier.padding(16.dp)) {
                         Text("Активность", fontWeight = FontWeight.Bold)
                         Text("${totalMinutes / 60} ч ${totalMinutes % 60} мин за месяц", color = Green, style = MaterialTheme.typography.headlineSmall)
@@ -354,12 +353,12 @@ private fun StatisticsScreen(
                 }
             }
             item {
-                Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                     Column(Modifier.padding(16.dp)) {
                         Text("Время по видам спорта", fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(16.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            DonutChart(sportsDuration.map { it.second.toFloat() }, Modifier.size(132.dp))
+                            DonutChart(sportsDuration.map { it.second.toFloat() }, Modifier.padding(6.dp).size(132.dp))
                             Column(Modifier.padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                 sportsDuration.forEach { (sport, seconds) ->
                                     Text("$sport · ${seconds / 3600}ч ${seconds % 3600 / 60}м", color = Color.White, style = MaterialTheme.typography.bodySmall)
@@ -371,12 +370,12 @@ private fun StatisticsScreen(
                 }
             }
             item {
-                Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                     Column(Modifier.padding(16.dp)) {
                         Text("Средний пульс по видам спорта", fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(16.dp))
                         if (avgHr.isEmpty()) Text("Нет тренировок с пульсом за этот месяц", color = Muted)
-                        if (avgHr.isNotEmpty()) DonutChart(avgHr.map { it.second.toFloat() }, Modifier.size(112.dp))
+                        if (avgHr.isNotEmpty()) DonutChart(avgHr.map { it.second.toFloat() }, Modifier.padding(8.dp).size(128.dp))
                         avgHr.forEach { (sport, hr) ->
                             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(sport, modifier = Modifier.weight(1f))
@@ -388,7 +387,7 @@ private fun StatisticsScreen(
                 }
             }
             item {
-                Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                     Column(Modifier.padding(16.dp)) {
                         Text("Прогресс", fontWeight = FontWeight.Bold)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 8.dp)) {
@@ -397,8 +396,7 @@ private fun StatisticsScreen(
                             }
                         }
                         val chartValues = monthWorkouts.sortedBy { it.startTime }.mapNotNull {
-                            when (selectedMetric) {
-                                "Дистанция" -> it.distanceMeters?.div(1000.0)?.toFloat()
+                            when (selectedMetric) {                                "Дистанция" -> it.distanceMeters?.div(1000.0)?.toFloat()
                                 "Пульс" -> it.avgHeartRate?.toFloat()
                                 "Мощность" -> it.avgPower?.toFloat()
                                 else -> it.activeSeconds.div(60).toFloat()
@@ -464,46 +462,79 @@ private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, onMessage: (
         sets = dao.getExerciseSets(workout.id)
         dao.observeExercises().collect { allExercises = it }
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val orderedSamples = samples.sortedBy { it.timestamp }
+    val altitudeValues = orderedSamples.mapNotNull { it.altitudeMeters }
+    val elevationGain = altitudeValues.zipWithNext().sumOf { (before, after) -> (after - before).coerceAtLeast(0.0) }
+    val averageSpeed = when {
+        workout.distanceMeters != null && workout.activeSeconds > 0 ->
+            workout.distanceMeters / workout.activeSeconds * 3.6
+        else -> orderedSamples.mapNotNull { it.speedMetersPerSecond }.takeIf { it.isNotEmpty() }?.average()?.times(3.6)
+    }
+    val durationText = String.format(
+        Locale.getDefault(), "%02d:%02d:%02d",
+        workout.activeSeconds / 3600,
+        (workout.activeSeconds % 3600) / 60,
+        workout.activeSeconds % 60
+    )
+    val metrics = buildList {
+        add("Время активности" to durationText)
+        workout.distanceMeters?.let { add("Дистанция" to String.format(Locale.getDefault(), "%.2f км", it / 1000.0)) }
+        averageSpeed?.let { add("Средняя скорость" to String.format(Locale.getDefault(), "%.1f км/ч", it)) }
+        workout.avgHeartRate?.let { add("Средний пульс" to "$it уд/мин") }
+        workout.maxHeartRate?.let { add("Максимальный пульс" to "$it уд/мин") }
+        workout.avgPower?.let { add("Средняя мощность" to "$it Вт") }
+        workout.maxPower?.let { add("Максимальная мощность" to "$it Вт") }
+        workout.avgCadence?.let { add("Средний каденс" to "$it об/мин") }
+        if (elevationGain > 0.0) add("Набор высоты" to "${elevationGain.toInt()} м")
+    }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
-                Column(Modifier.padding(16.dp)) {
+            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(workout.sport, color = Green, fontWeight = FontWeight.Bold)
-                    Text(DateTimeFormatter.ofPattern("dd MMMM yyyy, HH:mm", Locale("ru")).withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(workout.startTime)))
-                    Text("${workout.activeSeconds / 60} мин активного времени", style = MaterialTheme.typography.headlineSmall)
-                    workout.distanceMeters?.let { Text("${"%.2f".format(it / 1000)} км") }
-                    workout.avgHeartRate?.let { Text("Пульс: $it средний · ${workout.maxHeartRate ?: "—"} максимальный") }
-                    workout.avgPower?.let { Text("Мощность: $it Вт · макс. ${workout.maxPower ?: "—"} Вт") }
-                    workout.avgCadence?.let { Text("Каденс: $it об/мин") }
+                    Text(DateTimeFormatter.ofPattern("dd MMMM yyyy, HH:mm", Locale("ru")).withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(workout.startTime)), color = Muted)
+                    Text("Общие показатели", fontWeight = FontWeight.SemiBold)
+                    metrics.chunked(2).forEach { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            row.forEach { (label, value) ->
+                                Column(Modifier.weight(1f).padding(vertical = 5.dp)) {
+                                    Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                                    Text(label, color = Muted, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                            if (row.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
                     Text("Источник: ${workout.source}", color = Muted, style = MaterialTheme.typography.labelSmall)
-                    TextButton(onClick = { showRpe = true }) { Text("RPE: ${workout.rpe?.let { "$it/10" } ?: "не задан"} · изменить") }
-                    TextButton(onClick = { showEdit = true }) { Text("Редактировать тренировку") }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { showRpe = true }) { Text("RPE: ${workout.rpe?.let { "$it/10" } ?: "не задан"} · изменить") }
+                        TextButton(onClick = { showEdit = true }) { Text("Редактировать") }
+                    }
                 }
             }
         }
         if (samples.any { it.heartRate != null }) item {
-            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
-                Column(Modifier.padding(16.dp)) {
+            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("Пульс по ходу тренировки", fontWeight = FontWeight.Bold)
-                    SimpleLineChart(samples.mapNotNull { it.heartRate?.toFloat() }, Modifier.fillMaxWidth().height(110.dp))
+                    SimpleLineChart(orderedSamples.mapNotNull { it.heartRate?.toFloat() }, Modifier.fillMaxWidth().height(120.dp).padding(horizontal = 6.dp, vertical = 4.dp))
                 }
             }
         }
-        if (samples.count { it.latitude != null && it.longitude != null } > 1) item {
-            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
-                Column(Modifier.padding(12.dp)) {
+        if (orderedSamples.count { it.latitude != null && it.longitude != null } > 1) item {
+            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("Маршрут", fontWeight = FontWeight.Bold)
-                    RouteMap(samples.filter { it.latitude != null && it.longitude != null }, Modifier.fillMaxWidth().height(240.dp))
-                    val altitude = samples.mapNotNull { it.altitudeMeters?.toFloat() }
-                    if (altitude.size > 1) {
-                        Text("Профиль высоты", color = Muted)
-                        SimpleLineChart(altitude, Modifier.fillMaxWidth().height(80.dp))
+                    RouteMap(orderedSamples.filter { it.latitude != null && it.longitude != null }, Modifier.fillMaxWidth().height(240.dp))
+                    if (altitudeValues.size > 1) {
+                        Text("Профиль высоты", color = Muted, fontWeight = FontWeight.SemiBold)
+                        SimpleLineChart(altitudeValues.map { it.toFloat() }, Modifier.fillMaxWidth().height(90.dp).padding(horizontal = 6.dp, vertical = 4.dp))
                     }
                 }
             }
         }
         if (workout.sport == "Силовая") item {
-            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Column(Modifier.padding(16.dp)) {
                     Text("Упражнения и подходы", fontWeight = FontWeight.Bold)
                     sets.forEach { set ->
@@ -547,7 +578,6 @@ private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, onMessage: (
     )
 }
 
-
 @Composable
 private fun AddWorkoutSetDialog(exercises: List<ExerciseEntity>, onDismiss: () -> Unit, onSave: (String, String, Double?, Int?) -> Unit) {
     var exerciseId by remember { mutableStateOf(exercises.firstOrNull()?.id.orEmpty()) }
@@ -568,7 +598,7 @@ private fun AddWorkoutSetDialog(exercises: List<ExerciseEntity>, onDismiss: () -
 private fun ExercisesScreen(exercises: List<ExerciseEntity>, workouts: List<WorkoutEntity>, onAdd: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         items(exercises, key = { it.id }) { ex ->
-            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Column(Modifier.padding(16.dp)) {
                     Text(ex.name, fontWeight = FontWeight.Bold)
                     Text(ex.muscleGroups, color = Green, style = MaterialTheme.typography.labelSmall)
@@ -584,7 +614,7 @@ private fun ExercisesScreen(exercises: List<ExerciseEntity>, workouts: List<Work
 private fun ProfileScreen(metrics: List<ProfileMetricEntity>, onAdd: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Column(Modifier.padding(16.dp)) {
                     Text("Физические показатели", fontWeight = FontWeight.Bold)
                     Text("Изменения сохраняются с датой и используются для анализа прогресса.", color = Muted, style = MaterialTheme.typography.bodySmall)
@@ -594,11 +624,10 @@ private fun ProfileScreen(metrics: List<ProfileMetricEntity>, onAdd: () -> Unit)
         }
         items(metricOptions, key = { it.first }) { (key, defaultUnit) ->
             val latest = metrics.filter { it.metricKey == key }.maxByOrNull { it.effectiveAt }
-            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(key, fontWeight = FontWeight.SemiBold)
-                        Text(latest?.let { "${it.value} ${it.unit} · ${DateTimeFormatter.ofPattern("dd.MM.yyyy").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(it.effectiveAt))}" } ?: "Не указано", color = Muted)
+                        Text(key, fontWeight = FontWeight.SemiBold)                        Text(latest?.let { "${it.value} ${it.unit} · ${DateTimeFormatter.ofPattern("dd.MM.yyyy").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(it.effectiveAt))}" } ?: "Не указано", color = Muted)
                     }
                     if (latest != null) Text("${latest.value}", color = Green, style = MaterialTheme.typography.titleLarge)
                 }
@@ -622,7 +651,7 @@ private fun SettingsScreen(
     var poolUnit by remember { mutableStateOf(context.getSharedPreferences("settings", Context.MODE_PRIVATE).getString("pool", "м") ?: "м") }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Column(Modifier.padding(16.dp)) {
                     Text("Резервное копирование", fontWeight = FontWeight.Bold)
                     Button(onClick = onBackup, modifier = Modifier.fillMaxWidth()) { Text("Создать копию ZIP") }
@@ -631,7 +660,7 @@ private fun SettingsScreen(
             }
         }
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Column(Modifier.padding(16.dp)) {
                     Text("Тестовые данные", fontWeight = FontWeight.Bold)
                     Text("Демонстрационных тренировок: $demoCount", color = Muted)
@@ -645,7 +674,7 @@ private fun SettingsScreen(
             }
         }
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Column(Modifier.padding(16.dp)) {
                     Text("Единицы измерения", fontWeight = FontWeight.Bold)
                     UnitRow("Дистанция", distanceUnit, listOf("км", "мили")) { distanceUnit = it; context.getSharedPreferences("settings", 0).edit().putString("distance", it).apply() }
@@ -655,7 +684,7 @@ private fun SettingsScreen(
             }
         }
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Column(Modifier.padding(16.dp)) {
                     Text("О приложении", fontWeight = FontWeight.Bold)
                     Text("My Gym 2.0-demo", color = Green)
@@ -698,7 +727,6 @@ private fun EditWorkoutDialog(workout: WorkoutEntity, onDismiss: () -> Unit, onS
         onSave(duration.toIntOrNull() ?: 0, distance.replace(',', '.').toDoubleOrNull()?.times(1000.0), hr.toIntOrNull(), notes)
     }) { Text("Сохранить") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } })
 }
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AddWorkoutDialog(onDismiss: () -> Unit, onSave: (String, Long, Int, Double, Int, Int?, String) -> Unit) {
@@ -787,32 +815,67 @@ private fun DonutChart(values: List<Float>, modifier: Modifier = Modifier) {
 private fun SimpleLineChart(values: List<Float>, modifier: Modifier = Modifier) {
     Canvas(modifier) {
         if (values.size < 2) return@Canvas
+        val horizontalPadding = 4.dp.toPx()
+        val verticalPadding = 8.dp.toPx()
         val min = values.minOrNull() ?: 0f
         val max = values.maxOrNull() ?: 1f
         val range = (max - min).takeIf { it > 0f } ?: 1f
+        val plotWidth = (size.width - horizontalPadding * 2).coerceAtLeast(1f)
+        val plotHeight = (size.height - verticalPadding * 2).coerceAtLeast(1f)
         val pts = values.mapIndexed { i, v ->
-            androidx.compose.ui.geometry.Offset(size.width * i / (values.size - 1), size.height - ((v - min) / range * (size.height - 12.dp.toPx())) - 6.dp.toPx())
+            androidx.compose.ui.geometry.Offset(
+                horizontalPadding + plotWidth * i / (values.size - 1),
+                verticalPadding + plotHeight - ((v - min) / range * plotHeight)
+            )
         }
-        for (i in 0 until pts.lastIndex) drawLine(Green, pts[i], pts[i + 1], strokeWidth = 3.dp.toPx())
-        pts.forEach { drawCircle(Green, 3.dp.toPx(), it) }
+        for (i in 0 until pts.lastIndex) {
+            drawLine(Green, pts[i], pts[i + 1], strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
+        }
+        pts.forEach { drawCircle(Green, 1.1.dp.toPx(), it) }
     }
 }
 
 @Composable
 private fun RouteMap(samples: List<WorkoutSampleEntity>, modifier: Modifier = Modifier) {
-    val coords = samples.mapNotNull { s -> if (s.latitude != null && s.longitude != null) "[${s.latitude},${s.longitude}]" else null }.joinToString(",")
+    val points = samples.mapNotNull { sample ->
+        val lat = sample.latitude
+        val lon = sample.longitude
+        if (lat != null && lon != null && lat in -90.0..90.0 && lon in -180.0..180.0) "[$lat,$lon]" else null
+    }
+    val coords = points.joinToString(",")
     AndroidView(modifier = modifier, factory = { ctx ->
         WebView(ctx).apply {
-            webViewClient = WebViewClient()
+            setBackgroundColor(android.graphics.Color.rgb(16, 20, 17))
             settings.javaScriptEnabled = true
-            loadDataWithBaseURL("https://openstreetmap.org", """
+            settings.domStorageEnabled = true
+            settings.loadsImagesAutomatically = true
+            webViewClient = WebViewClient()
+            val html = """
                 <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
                 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
-                <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-                <style>html,body,#map{height:100%;margin:0;background:#101411}</style></head><body><div id="map"></div>
-                <script>const pts=[$coords];const map=L.map('map');L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
-                const line=L.polyline(pts,{color:'#9be36d',weight:5}).addTo(map);map.fitBounds(line.getBounds(),{padding:[18,18]});</script></body></html>
-            """.trimIndent(), "text/html", "UTF-8", null)
+                <style>html,body,#map{height:100%;width:100%;margin:0;background:#101411}#status{position:absolute;z-index:1000;top:10px;left:10px;color:#9ba99c;font:14px sans-serif}</style>
+                </head><body><div id="map"></div><div id="status">Загрузка карты…</div>
+                <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" onerror="document.getElementById('status').textContent='Не удалось загрузить карту. Проверь подключение к интернету.'"></script>
+                <script>
+                try {
+                    const pts = [$coords];
+                    if (!pts.length) throw new Error('В тренировке нет GPS-координат');
+                    if (typeof L === 'undefined') throw new Error('Не удалось загрузить картографический модуль');
+                    const map = L.map('map', {zoomControl:true});
+                    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                        maxZoom:19, attribution:'© OpenStreetMap'
+                    }).addTo(map);
+                    const route = L.polyline(pts, {color:'#9be36d', weight:4, opacity:0.95}).addTo(map);
+                    L.circleMarker(pts[0], {radius:4,color:'#ffffff',fillColor:'#9be36d',fillOpacity:1}).addTo(map);
+                    L.circleMarker(pts[pts.length-1], {radius:4,color:'#ffffff',fillColor:'#e7b65c',fillOpacity:1}).addTo(map);
+                    map.fitBounds(route.getBounds(), {padding:[20,20]});
+                    document.getElementById('status').remove();
+                } catch (error) {
+                    document.getElementById('status').textContent = error.message || 'Не удалось отобразить маршрут';
+                }
+                </script></body></html>
+            """.trimIndent()
+            loadDataWithBaseURL("https://www.openstreetmap.org/", html, "text/html", "UTF-8", null)
         }
     })
 }
@@ -874,4 +937,3 @@ private suspend fun seedDemo(dao: WorkoutDao) {
     )
     demo.forEach { dao.upsertWorkout(it) }
 }
-
