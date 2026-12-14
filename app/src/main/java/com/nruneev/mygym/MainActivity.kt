@@ -602,6 +602,7 @@ private fun ProfileScreen(metrics: List<ProfileMetricEntity>, onAdd: () -> Unit)
 
 @Composable
 private fun SettingsScreen(context: Context, onBackup: () -> Unit, onRestore: () -> Unit) {
+    var confirmRestore by remember { mutableStateOf(false) }
     var distanceUnit by remember { mutableStateOf(context.getSharedPreferences("settings", Context.MODE_PRIVATE).getString("distance", "км") ?: "км") }
     var weightUnit by remember { mutableStateOf(context.getSharedPreferences("settings", Context.MODE_PRIVATE).getString("weight", "кг") ?: "кг") }
     var poolUnit by remember { mutableStateOf(context.getSharedPreferences("settings", Context.MODE_PRIVATE).getString("pool", "м") ?: "м") }
@@ -611,7 +612,7 @@ private fun SettingsScreen(context: Context, onBackup: () -> Unit, onRestore: ()
                 Column(Modifier.padding(16.dp)) {
                     Text("Резервное копирование", fontWeight = FontWeight.Bold)
                     Button(onClick = onBackup, modifier = Modifier.fillMaxWidth()) { Text("Создать копию ZIP") }
-                    OutlinedButton(onClick = onRestore, modifier = Modifier.fillMaxWidth()) { Text("Восстановить из ZIP") }
+                    OutlinedButton(onClick = { confirmRestore = true }, modifier = Modifier.fillMaxWidth()) { Text("Восстановить из ZIP") }
                 }
             }
         }
@@ -635,6 +636,13 @@ private fun SettingsScreen(context: Context, onBackup: () -> Unit, onRestore: ()
             }
         }
     }
+    if (confirmRestore) AlertDialog(
+        onDismissRequest = { confirmRestore = false },
+        title = { Text("Восстановить резервную копию?") },
+        text = { Text("Текущая локальная база данных будет заменена данными из выбранного архива. Перед продолжением убедись, что у тебя есть актуальная копия.") },
+        confirmButton = { TextButton(onClick = { confirmRestore = false; onRestore() }) { Text("Продолжить") } },
+        dismissButton = { TextButton(onClick = { confirmRestore = false }) { Text("Отмена") } }
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
