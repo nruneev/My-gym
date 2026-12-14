@@ -404,29 +404,29 @@ private fun StatisticsScreen(
                 Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                     Column(Modifier.padding(16.dp)) {
                         Text("Время по видам спорта", fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(16.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            DonutChart(
-                                sportsDuration.map { it.second.toFloat() },
-                                Modifier.size(112.dp),
-                                colors = sportsDuration.map { sportColor(it.first) }
-                            )
+                        Spacer(Modifier.height(10.dp))
+                        if (sportsDuration.isEmpty()) {
+                            Text("Пока нет данных", color = Muted)
+                        } else {
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                DonutChart(
+                                    sportsDuration.map { it.second.toFloat() },
+                                    Modifier.size(132.dp),
+                                    colors = sportsDuration.map { sportColor(it.first) }
+                                )
+                            }
+                            Spacer(Modifier.height(10.dp))
                             Column(
-                                Modifier.weight(1f).padding(start = 14.dp),
+                                Modifier.fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(9.dp)
                             ) {
                                 sportsDuration.forEach { (sport, seconds) ->
                                     SportLegendRow(
                                         sport = sport,
                                         value = "${seconds / 3600}ч ${seconds % 3600 / 60}м",
-                                        color = activityShade(sportsDuration.indexOfFirst { it.first == sport })
+                                        color = sportColor(sport)
                                     )
                                 }
-                                if (sportsDuration.isEmpty()) Text("Пока нет данных", color = Muted)
                             }
                         }
                     }
@@ -436,30 +436,28 @@ private fun StatisticsScreen(
                 Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                     Column(Modifier.padding(16.dp)) {
                         Text("Средний пульс по видам спорта", fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(16.dp))
-                        if (avgHr.isEmpty()) Text("Нет тренировок с пульсом за этот месяц", color = Muted)
-                        if (avgHr.isNotEmpty()) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
+                        Spacer(Modifier.height(10.dp))
+                        if (avgHr.isEmpty()) {
+                            Text("Нет тренировок с пульсом за этот месяц", color = Muted)
+                        } else {
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                                 DonutChart(
                                     avgHr.map { it.second.toFloat() },
-                                    Modifier.size(112.dp),
+                                    Modifier.size(132.dp),
                                     colors = avgHr.map { sportColor(it.first) }
                                 )
-                                Column(
-                                    Modifier.weight(1f).padding(start = 12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(9.dp)
-                                ) {
-                                    avgHr.forEach { (sport, hr) ->
-                                        SportLegendRow(
-                                            sport = sport,
-                                            value = "$hr уд/мин · ${monthWorkouts.count { it.sport == sport && it.avgHeartRate != null }} тр.",
-                                            color = sportColor(sport)
-                                        )
-                                    }
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            Column(
+                                Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(9.dp)
+                            ) {
+                                avgHr.forEach { (sport, hr) ->
+                                    SportLegendRow(
+                                        sport = sport,
+                                        value = "$hr уд/мин · ${monthWorkouts.count { it.sport == sport && it.avgHeartRate != null }} тр.",
+                                        color = sportColor(sport)
+                                    )
                                 }
                             }
                         }
@@ -479,12 +477,13 @@ private fun StatisticsScreen(
                         if (rpeGroups.isEmpty()) {
                             Text("Добавляй RPE к тренировкам, чтобы увидеть распределение нагрузки", color = Muted)
                         } else {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                DonutChart(rpeGroups.map { it.second.toFloat() }, Modifier.size(124.dp))
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                    rpeGroups.forEachIndexed { index, item ->
-                                        SportLegendRow(item.first, "${item.second} тр.", listOf(AccentBlue, Green, AccentYellow, AccentPurple)[index])
-                                    }
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                DonutChart(rpeGroups.map { it.second.toFloat() }, Modifier.size(132.dp))
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                                rpeGroups.forEachIndexed { index, item ->
+                                    SportLegendRow(item.first, "${item.second} тр.", listOf(AccentBlue, Green, AccentYellow, AccentPurple)[index])
                                 }
                             }
                         }
@@ -501,16 +500,17 @@ private fun StatisticsScreen(
                         if (sportSessions.isEmpty()) {
                             Text("Пока нет тренировок", color = Muted)
                         } else {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                                 DonutChart(
                                     sportSessions.map { it.second.toFloat() },
-                                    Modifier.size(124.dp),
+                                    Modifier.size(132.dp),
                                     colors = sportSessions.map { sportColor(it.first) }
                                 )
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                    sportSessions.forEach { (sport, count) ->
-                                        SportLegendRow(sport, "${count} тр.", sportColor(sport))
-                                    }
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                                sportSessions.forEach { (sport, count) ->
+                                    SportLegendRow(sport, "${count} тр.", sportColor(sport))
                                 }
                             }
                         }
@@ -529,7 +529,7 @@ private fun WorkoutsScreen(workouts: List<WorkoutEntity>, filter: String, onFilt
             val filters = listOf("Все") + sports
             filters.forEach { f -> FilterChip(selected = filter == f, onClick = { onFilter(f) }, label = { Text(f) }) }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(top = 2.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = onImport, modifier = Modifier.weight(1f)) { Icon(Icons.Default.FileOpen, null); Text("Импорт FIT") }
             Button(onClick = onAdd, modifier = Modifier.weight(1f)) { Icon(Icons.Default.Add, null); Text("Вручную") }
         }
