@@ -655,6 +655,7 @@ private fun EditWorkoutDialog(workout: WorkoutEntity, onDismiss: () -> Unit, onS
     }) { Text("Сохранить") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } })
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AddWorkoutDialog(onDismiss: () -> Unit, onSave: (String, Long, Int, Double, Int, Int?, String) -> Unit) {
     var sport by remember { mutableStateOf("Велосипед") }
