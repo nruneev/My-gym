@@ -1,0 +1,123 @@
+package com.nruneev.mygym.data
+
+import android.content.Context
+import android.net.Uri
+import com.garmin.fit.Decode
+import com.garmin.fit.Mesg
+import com.garmin.fit.MesgBroadcaster
+import com.garmin.fit.MesgListener
+import java.util.Date
+import java.util.UUID
+
+data class ParsedFit(val workout: WorkoutEntity, val samples: List<WorkoutSampleEntity>, val warnings: List<String>)
+
+object FitImporter {
+    fun parse(context: Context, uri: Uri): ParsedFit {
+        val records = mutableListOf<WorkoutSampleEntity>()
+        var startTime: Long? = null
+        var durationSeconds = 0L
+        var distanceMeters: Double? = null
+        var avgHr: Int? = null
+        var maxHr: Int? = null
+        var avgPower: Int? = null
+        var maxPower: Int? = null
+        var sport = "Другое"
+        var subtype = ""
+        var sessionStart: Long? = null
+
+        fun value(m: Mesg, field: String): Double? {
+            val f = m.getField(field) ?: return null
+            if (f.numValues < 1) return null
+            return (f.getValue(0) as? Number)?.toDouble()
+        }
+        fun timestamp(m: Mesg, field: String): Long? {
+            val f = m.getField(field) ?: return null
+            if (f.numValues < 1) return null
+            val v = f.getValue(0)
+            return when (v) {
+                is Date -> v.time
+                is Number -> (v.toLong() + 631065600L) * 1000L
+                else -> null
+            }
+        }
+
+        val decoder = Decode()
+        val broadcaster = MesgBroadcaster(decoder)
+        broadcaster.addListener(object : MesgListener {
+            override fun onMesg(mesg: Mesg) {
+                when (mesg.name) {
+                    "record" -> {
+                        val ts = timestamp(mesg, "timestamp") ?: return
+                        val lat = value(mesg, "position_lat")?.times(180.0 / 2147483648.0)
+                        val lon = value(mesg, "position_long")?.times(180.0 / 2147483648.0)
+                        records += WorkoutSampleEntity(
+                            workoutId = "",
+                            timestamp = ts,
+                            heartRate = value(mesg, "heart_rate")?.toInt(),
+                            power = value(mesg, "power")?.toInt(),
+                            speedMetersPerSecond = value(mesg, "speed"),
+                            cadence = value(mesg, "cadence")?.toInt(),
+                            latitude = lat,
+                            longitude = lon,
+                            altitudeMeters = value(mesg, "altitude")
+                        )
+                    }
+                    "session" -> {
+                        sessionStart = timestamp(mesg, "start_time") ?: sessionStart
+                        durationSeconds = value(mesg, "total_timer_time")?.toLong() ?: durationSeconds
+                        distanceMeters = value(mesg, "total_distance") ?: distanceMeters
+                        avgHr = value(mesg, "avg_heart_rate")?.toInt() ?: avgHr
+                        maxHr = value(mesg, "max_heart_rate")?.toInt() ?: maxHr
+                        avgPower = value(mesg, "avg_power")?.toInt() ?: avgPower
+                        maxPower = value(mesg, "max_power")?.toInt() ?: maxPower
+                        val rawSport = mesg.getField("sport")?.getValue(0)?.toString()?.lowercase().orEmpty()
+                        sport = when {
+                            "cycling" in rawSport || "biking" in rawSport -> "Велосипед"
+                            "running" in rawSport -> "Бег"
+                            "swimming" in rawSport -> "Плавание"
+                            "training" in rawSport || "fitness" in rawSport -> "Силовая"
+                            else -> "Другое"
+                        }
+                        subtype = mesg.getField("sub_sport")?.getValue(0)?.toString().orEmpty()
+                    }
+                }
+            }
+        })
+        context.contentResolver.openInputStream(uri).use { input ->
+            requireNotNull(input) { "Не удалось открыть FIT-файл" }
+            require(decoder.checkFileIntegrity(input)) { "FIT-файл не прошёл проверку целостности" }
+        }
+        context.contentResolver.openInputStream(uri).use { input ->
+            requireNotNull(input) { "Не удалось повторно открыть FIT-файл" }
+            decoder.read(input, broadcaster, broadcaster)
+        }
+
+        val id = UUID.randomUUID().toString()
+        val start = sessionStart ?: records.firstOrNull()?.timestamp ?: System.currentTimeMillis()
+        val samples = records.map { it.copy(workoutId = id) }
+        val calculatedDuration = if (durationSeconds > 0) durationSeconds else
+            if (records.size > 1) (records.last().timestamp - records.first().timestamp) / 1000L else 0L
+        val calculatedDistance = distanceMeters ?: records.lastOrNull()?.let { last ->
+            records.firstOrNull()?.let { first -> if (last.timestamp > first.timestamp) null else null }
+        }
+        val calculatedHr = avgHr ?: samples.mapNotNull { it.heartRate }.takeIf { it.isNotEmpty() }?.average()?.toInt()
+        val workout = WorkoutEntity(
+            id = id,
+            startTime = start,
+            sport = sport,
+            subtype = subtype,
+            durationSeconds = calculatedDuration,
+            activeSeconds = calculatedDuration,
+            distanceMeters = calculatedDistance,
+            avgHeartRate = calculatedHr,
+            maxHeartRate = maxHr ?: samples.mapNotNull { it.heartRate }.maxOrNull(),
+            avgPower = avgPower ?: samples.mapNotNull { it.power }.takeIf { it.isNotEmpty() }?.average()?.toInt(),
+            maxPower = maxPower ?: samples.mapNotNull { it.power }.maxOrNull(),
+            avgCadence = samples.mapNotNull { it.cadence }.takeIf { it.isNotEmpty() }?.average()?.toInt(),
+            source = "FIT",
+            sourceKey = uri.lastPathSegment,
+            isManual = false
+        )
+        return ParsedFit(workout, samples, if (records.isEmpty()) listOf("В FIT нет временных записей.") else emptyList())
+    }
+}
