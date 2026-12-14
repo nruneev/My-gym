@@ -448,6 +448,7 @@ private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, onMessage: (
     var sets by remember(workout.id) { mutableStateOf<List<ExerciseSetEntity>>(emptyList()) }
     var allExercises by remember { mutableStateOf<List<ExerciseEntity>>(emptyList()) }
     var showRpe by remember { mutableStateOf(false) }
+    var showEdit by remember { mutableStateOf(false) }
     var showAddSet by remember { mutableStateOf(false) }
     var rpe by remember { mutableIntStateOf(workout.rpe ?: 5) }
     LaunchedEffect(workout.id) {
@@ -468,6 +469,7 @@ private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, onMessage: (
                     workout.avgCadence?.let { Text("Каденс: $it об/мин") }
                     Text("Источник: ${workout.source}", color = Muted, style = MaterialTheme.typography.labelSmall)
                     TextButton(onClick = { showRpe = true }) { Text("RPE: ${workout.rpe?.let { "$it/10" } ?: "не задан"} · изменить") }
+                    TextButton(onClick = { showEdit = true }) { Text("Редактировать тренировку") }
                 }
             }
         }
@@ -510,6 +512,18 @@ private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, onMessage: (
             dao.upsertExerciseSets(listOf(ExerciseSetEntity(workoutId = workout.id, exerciseId = exerciseId, position = sets.size, kind = kind, weightKg = weight, reps = reps)))
             sets = dao.getExerciseSets(workout.id)
             showAddSet = false
+        }
+    })
+    if (showEdit) EditWorkoutDialog(workout = workout, onDismiss = { showEdit = false }, onSave = { duration, distance, hr, notes ->
+        scope.launch {
+            dao.upsertWorkout(workout.copy(
+                durationSeconds = duration * 60L,
+                activeSeconds = duration * 60L,
+                distanceMeters = distance,
+                avgHeartRate = hr,
+                notes = notes
+            ))
+            showEdit = false
         }
     })
     if (showRpe) AlertDialog(
@@ -623,6 +637,24 @@ private fun SettingsScreen(context: Context, onBackup: () -> Unit, onRestore: ()
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EditWorkoutDialog(workout: WorkoutEntity, onDismiss: () -> Unit, onSave: (Int, Double?, Int?, String) -> Unit) {
+    var duration by remember { mutableStateOf((workout.activeSeconds / 60).toString()) }
+    var distance by remember { mutableStateOf(workout.distanceMeters?.div(1000.0)?.toString().orEmpty()) }
+    var hr by remember { mutableStateOf(workout.avgHeartRate?.toString().orEmpty()) }
+    var notes by remember { mutableStateOf(workout.notes) }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Редактировать тренировку") }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(duration, { duration = it.filter(Char::isDigit) }, label = { Text("Активное время, мин") }, singleLine = true)
+            OutlinedTextField(distance, { distance = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' } }, label = { Text("Дистанция, км") }, singleLine = true)
+            OutlinedTextField(hr, { hr = it.filter(Char::isDigit) }, label = { Text("Средний пульс") }, singleLine = true)
+            OutlinedTextField(notes, { notes = it }, label = { Text("Заметки") }, minLines = 2)
+        }
+    }, confirmButton = { TextButton(onClick = {
+        onSave(duration.toIntOrNull() ?: 0, distance.replace(',', '.').toDoubleOrNull()?.times(1000.0), hr.toIntOrNull(), notes)
+    }) { Text("Сохранить") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } })
+}
+
 @Composable
 private fun AddWorkoutDialog(onDismiss: () -> Unit, onSave: (String, Long, Int, Double, Int, Int?, String) -> Unit) {
     var sport by remember { mutableStateOf("Велосипед") }
