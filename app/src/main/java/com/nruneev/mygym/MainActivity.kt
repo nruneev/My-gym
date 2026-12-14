@@ -630,8 +630,14 @@ private fun AddWorkoutDialog(onDismiss: () -> Unit, onSave: (String, Long, Int, 
     var hr by remember { mutableStateOf("") }
     var rpe by remember { mutableIntStateOf(5) }
     var notes by remember { mutableStateOf("") }
+    var dateMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var showDatePicker by remember { mutableStateOf(false) }
+    val datePickerState = rememberDatePickerState(initialSelectedDateMillis = dateMillis)
     AlertDialog(onDismissRequest = onDismiss, title = { Text("Новая тренировка") }, text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { showDatePicker = true }) {
+                Text("Дата: " + DateTimeFormatter.ofPattern("dd.MM.yyyy").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(dateMillis)))
+            }
             sports.forEach { s -> Row(verticalAlignment = Alignment.CenterVertically) { RadioButton(selected = sport == s, onClick = { sport = s }); Text(s) } }
             OutlinedTextField(duration, { duration = it.filter(Char::isDigit) }, label = { Text("Активное время, мин") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
             OutlinedTextField(distance, { distance = it.filter { c -> c.isDigit() || c == '.' || c == ',' } }, label = { Text("Дистанция, км (если есть)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
@@ -641,8 +647,13 @@ private fun AddWorkoutDialog(onDismiss: () -> Unit, onSave: (String, Long, Int, 
             OutlinedTextField(notes, { notes = it }, label = { Text("Заметка") })
         }
     }, confirmButton = { TextButton(onClick = {
-        onSave(sport, System.currentTimeMillis(), duration.toIntOrNull() ?: 0, distance.replace(',', '.').toDoubleOrNull() ?: 0.0, hr.toIntOrNull() ?: 0, rpe, notes)
+        onSave(sport, dateMillis, duration.toIntOrNull() ?: 0, distance.replace(',', '.').toDoubleOrNull() ?: 0.0, hr.toIntOrNull() ?: 0, rpe, notes)
     }) { Text("Сохранить") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } })
+    if (showDatePicker) DatePickerDialog(
+        onDismissRequest = { showDatePicker = false },
+        confirmButton = { TextButton(onClick = { datePickerState.selectedDateMillis?.let { dateMillis = it }; showDatePicker = false }) { Text("Выбрать") } },
+        dismissButton = { TextButton(onClick = { showDatePicker = false }) { Text("Отмена") } }
+    ) { DatePicker(state = datePickerState) }
 }
 
 @Composable
