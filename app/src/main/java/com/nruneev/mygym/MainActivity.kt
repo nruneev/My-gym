@@ -560,49 +560,50 @@ private fun WorkoutsScreen(workouts: List<WorkoutEntity>, filter: String, onFilt
 @Composable
 private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, onMessage: (String) -> Unit, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
-    var samples by remember(workout.id) { mutableStateOf<List<WorkoutSampleEntity>>(emptyList()) }
-    var sets by remember(workout.id) { mutableStateOf<List<ExerciseSetEntity>>(emptyList()) }
+    var currentWorkout by remember(currentWorkout.id) { mutableStateOf(workout) }
+    var samples by remember(currentWorkout.id) { mutableStateOf<List<WorkoutSampleEntity>>(emptyList()) }
+    var sets by remember(currentWorkout.id) { mutableStateOf<List<ExerciseSetEntity>>(emptyList()) }
     var allExercises by remember { mutableStateOf<List<ExerciseEntity>>(emptyList()) }
     var showRpe by remember { mutableStateOf(false) }
     var showEdit by remember { mutableStateOf(false) }
     var showAddSet by remember { mutableStateOf(false) }
-    var rpe by remember { mutableIntStateOf(workout.rpe ?: 5) }
-    LaunchedEffect(workout.id) {
-        samples = dao.getSamples(workout.id)
-        sets = dao.getExerciseSets(workout.id)
+    var rpe by remember { mutableIntStateOf(currentWorkout.rpe ?: 5) }
+    LaunchedEffect(currentWorkout.id) {
+        samples = dao.getSamples(currentWorkout.id)
+        sets = dao.getExerciseSets(currentWorkout.id)
         dao.observeExercises().collect { allExercises = it }
     }
     val orderedSamples = samples.sortedBy { it.timestamp }
     val altitudeValues = orderedSamples.mapNotNull { it.altitudeMeters }
     val elevationGain = altitudeValues.zipWithNext().sumOf { (before, after) -> (after - before).coerceAtLeast(0.0) }
     val averageSpeed = when {
-        workout.distanceMeters != null && workout.activeSeconds > 0 ->
-            workout.distanceMeters / workout.activeSeconds * 3.6
+        currentWorkout.distanceMeters != null && currentWorkout.activeSeconds > 0 ->
+            currentWorkout.distanceMeters / currentWorkout.activeSeconds * 3.6
         else -> orderedSamples.mapNotNull { it.speedMetersPerSecond }.takeIf { it.isNotEmpty() }?.average()?.times(3.6)
     }
     val durationText = String.format(
         Locale.getDefault(), "%02d:%02d:%02d",
-        workout.activeSeconds / 3600,
-        (workout.activeSeconds % 3600) / 60,
-        workout.activeSeconds % 60
+        currentWorkout.activeSeconds / 3600,
+        (currentWorkout.activeSeconds % 3600) / 60,
+        currentWorkout.activeSeconds % 60
     )
     val metrics = buildList {
         add("Время активности" to durationText)
-        workout.distanceMeters?.let { add("Дистанция" to String.format(Locale.getDefault(), "%.2f км", it / 1000.0)) }
+        currentWorkout.distanceMeters?.let { add("Дистанция" to String.format(Locale.getDefault(), "%.2f км", it / 1000.0)) }
         averageSpeed?.let { add("Средняя скорость" to String.format(Locale.getDefault(), "%.1f км/ч", it)) }
-        workout.avgHeartRate?.let { add("Средний пульс" to "$it уд/мин") }
-        workout.maxHeartRate?.let { add("Максимальный пульс" to "$it уд/мин") }
-        workout.avgPower?.let { add("Средняя мощность" to "$it Вт") }
-        workout.maxPower?.let { add("Максимальная мощность" to "$it Вт") }
-        workout.avgCadence?.let { add("Средний каденс" to "$it об/мин") }
+        currentWorkout.avgHeartRate?.let { add("Средний пульс" to "$it уд/мин") }
+        currentWorkout.maxHeartRate?.let { add("Максимальный пульс" to "$it уд/мин") }
+        currentWorkout.avgPower?.let { add("Средняя мощность" to "$it Вт") }
+        currentWorkout.maxPower?.let { add("Максимальная мощность" to "$it Вт") }
+        currentWorkout.avgCadence?.let { add("Средний каденс" to "$it об/мин") }
         if (elevationGain > 0.0) add("Набор высоты" to "${elevationGain.toInt()} м")
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(workout.sport, color = Green, fontWeight = FontWeight.Bold)
-                    Text(DateTimeFormatter.ofPattern("dd MMMM yyyy, HH:mm", Locale("ru")).withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(workout.startTime)), color = Muted)
+                    Text(currentWorkout.sport, color = Green, fontWeight = FontWeight.Bold)
+                    Text(DateTimeFormatter.ofPattern("dd MMMM yyyy, HH:mm", Locale("ru")).withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(currentWorkout.startTime)), color = Muted)
                     Text("Общие показатели", fontWeight = FontWeight.SemiBold)
                     metrics.chunked(2).forEach { row ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -615,9 +616,9 @@ private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, onMessage: (
                             if (row.size == 1) Spacer(Modifier.weight(1f))
                         }
                     }
-                    Text("Источник: ${workout.source}", color = Muted, style = MaterialTheme.typography.labelSmall)
+                    Text("Источник: ${currentWorkout.source}", color = Muted, style = MaterialTheme.typography.labelSmall)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { showRpe = true }) { Text("RPE: ${workout.rpe?.let { "$it/10" } ?: "не задан"} · изменить") }
+                        TextButton(onClick = { showRpe = true }) { Text("RPE: ${currentWorkout.rpe?.let { "$it/10" } ?: "не задан"} · изменить") }
                         TextButton(onClick = { showEdit = true }) { Text("Редактировать") }
                     }
                 }
@@ -634,7 +635,7 @@ private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, onMessage: (
         if (speedPoints.size > 1) item { MetricChart("Скорость", "км/ч", speedPoints) }
         if (cadencePoints.size > 1) item { MetricChart("Каденс", "об/мин", cadencePoints) }
         if (altitudePoints.size > 1) item { MetricChart("Высота", "м", altitudePoints) }
-        if (workout.sport == "Силовая") item {
+        if (currentWorkout.sport == "Силовая") item {
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Column(Modifier.padding(16.dp)) {
                     Text("Упражнения и подходы", fontWeight = FontWeight.Bold)
@@ -649,20 +650,22 @@ private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, onMessage: (
     }
     if (showAddSet) AddWorkoutSetDialog(exercises = allExercises, onDismiss = { showAddSet = false }, onSave = { exerciseId, kind, weight, reps ->
         scope.launch {
-            dao.upsertExerciseSets(listOf(ExerciseSetEntity(workoutId = workout.id, exerciseId = exerciseId, position = sets.size, kind = kind, weightKg = weight, reps = reps)))
-            sets = dao.getExerciseSets(workout.id)
+            dao.upsertExerciseSets(listOf(ExerciseSetEntity(workoutId = currentWorkout.id, exerciseId = exerciseId, position = sets.size, kind = kind, weightKg = weight, reps = reps)))
+            sets = dao.getExerciseSets(currentWorkout.id)
             showAddSet = false
         }
     })
-    if (showEdit) EditWorkoutDialog(workout = workout, onDismiss = { showEdit = false }, onSave = { duration, distance, hr, notes ->
+    if (showEdit) EditWorkoutDialog(workout = currentWorkout, onDismiss = { showEdit = false }, onSave = { duration, distance, hr, notes ->
         scope.launch {
-            dao.upsertWorkout(workout.copy(
+            val updated = currentWorkout.copy(
                 durationSeconds = duration * 60L,
                 activeSeconds = duration * 60L,
                 distanceMeters = distance,
                 avgHeartRate = hr,
                 notes = notes
-            ))
+            )
+            dao.upsertWorkout(updated)
+            currentWorkout = updated
             showEdit = false
         }
     })
@@ -674,7 +677,15 @@ private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, onMessage: (
             Slider(value = rpe.toFloat(), onValueChange = { rpe = it.toInt() }, valueRange = 1f..10f, steps = 8)
             Text("1 — очень легко · 10 — максимальное усилие", color = Muted)
         } },
-        confirmButton = { TextButton(onClick = { scope.launch { dao.upsertWorkout(workout.copy(rpe = rpe)); showRpe = false } }) { Text("Сохранить") } },
+        confirmButton = { TextButton(onClick = {
+            scope.launch {
+                val updated = currentWorkout.copy(rpe = rpe)
+                dao.upsertWorkout(updated)
+                currentWorkout = updated
+                showRpe = false
+                onMessage("RPE сохранён")
+            }
+        }) { Text("Сохранить") } },
         dismissButton = { TextButton(onClick = { showRpe = false }) { Text("Отмена") } }
     )
 }
