@@ -141,7 +141,7 @@ private fun MyGymApp() {
     val backupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri != null) scope.launch {
             runCatching {
-                db.openHelper.writableDatabase.execSQL("PRAGMA wal_checkpoint(FULL)")
+                db.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(FULL)").use { cursor -> cursor.moveToFirst() }
                 val databaseFile = context.getDatabasePath("mygym.db")
                 context.contentResolver.openOutputStream(uri)?.use { output ->
                     ZipOutputStream(output).use { zip ->
