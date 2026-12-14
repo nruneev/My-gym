@@ -52,6 +52,7 @@ import java.io.File
 import java.time.Instant
 import java.time.YearMonth
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.UUID
@@ -685,7 +686,7 @@ private fun AddWorkoutDialog(onDismiss: () -> Unit, onSave: (String, Long, Int, 
     }) { Text("Сохранить") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } })
     if (showDatePicker) DatePickerDialog(
         onDismissRequest = { showDatePicker = false },
-        confirmButton = { TextButton(onClick = { datePickerState.selectedDateMillis?.let { dateMillis = it }; showDatePicker = false }) { Text("Выбрать") } },
+        confirmButton = { TextButton(onClick = { datePickerState.selectedDateMillis?.let { selected -> dateMillis = Instant.ofEpochMilli(selected).atZone(ZoneOffset.UTC).toLocalDate().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli() }; showDatePicker = false }) { Text("Выбрать") } },
         dismissButton = { TextButton(onClick = { showDatePicker = false }) { Text("Отмена") } }
     ) { DatePicker(state = datePickerState) }
 }
