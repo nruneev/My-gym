@@ -622,6 +622,7 @@ private fun SettingsScreen(context: Context, onBackup: () -> Unit, onRestore: ()
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AddWorkoutDialog(onDismiss: () -> Unit, onSave: (String, Long, Int, Double, Int, Int?, String) -> Unit) {
     var sport by remember { mutableStateOf("Велосипед") }
