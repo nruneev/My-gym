@@ -6,28 +6,17 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 
 @Database(
-    entities = [
-        WorkoutEntity::class,
-        WorkoutSampleEntity::class,
-        ExerciseEntity::class,
-        ExerciseSetEntity::class,
-        ProfileMetricEntity::class
-    ],
+    entities = [WorkoutEntity::class, WorkoutSampleEntity::class, ExerciseEntity::class, ExerciseSetEntity::class, ProfileMetricEntity::class],
     version = 1,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun workoutDao(): WorkoutDao
-
     companion object {
         @Volatile private var INSTANCE: AppDatabase? = null
-
         fun get(context: Context): AppDatabase = INSTANCE ?: synchronized(this) {
-            INSTANCE ?: Room.databaseBuilder(
-                context.applicationContext,
-                AppDatabase::class.java,
-                "mygym.db"
-            ).build().also { INSTANCE = it }
+            INSTANCE ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "mygym.db").build().also { INSTANCE = it }
         }
+        fun closeInstance() { synchronized(this) { INSTANCE?.close(); INSTANCE = null } }
     }
 }
