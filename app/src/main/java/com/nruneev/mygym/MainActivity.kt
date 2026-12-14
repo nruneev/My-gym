@@ -73,6 +73,15 @@ private val AccentBlue = Color(0xFF80BEFF)
 private val Muted = Color(0xFF737A73)
 private val Ink = Color(0xFF252A27)
 private val sports = listOf("Велосипед", "Бег", "Плавание", "Силовая", "Другое")
+private val SportColors = listOf(
+    Color(0xFF80BEFF), Color(0xFF72B88A), Color(0xFFE8C96D),
+    Color(0xFF9276A8), Color(0xFFE49A9D)
+)
+private fun sportColor(sport: String): Color =
+    SportColors[sports.indexOf(sport).takeIf { it >= 0 } ?: 0]
+private fun activityShade(index: Int): Color =
+    AccentBlue.copy(alpha = (1f - index * 0.13f).coerceIn(0.38f, 1f))
+
 private val metricOptions = listOf("Вес" to "кг", "Рост" to "см", "Пульс покоя" to "уд/мин", "Максимальный пульс" to "уд/мин", "FTP" to "Вт", "Размер ноги" to "EU")
 
 class MainActivity : ComponentActivity() {
@@ -252,10 +261,6 @@ private fun MyGymApp() {
                             style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold
                         )
                     }
-                    if (tab == 1 && selectedWorkout == null) {
-                        IconButton(onClick = { importLauncher.launch(arrayOf("*/*")) }) { Icon(Icons.Default.FileOpen, "Импорт FIT") }
-                        IconButton(onClick = { showAddWorkout = true }) { Icon(Icons.Default.Add, "Добавить") }
-                    }
                     if (tab == 2) IconButton(onClick = { showAddExercise = true }) { Icon(Icons.Default.Add, "Добавить упражнение") }
                     if (selectedWorkout != null) IconButton(onClick = { selectedWorkout = null }) { Icon(Icons.Default.ArrowBack, "Назад") }
                 }
@@ -264,7 +269,7 @@ private fun MyGymApp() {
                         val workout = workouts.firstOrNull { it.id == selectedWorkout }
                         if (workout != null) WorkoutDetails(workout, dao, onMessage = { message = it }, onBack = { selectedWorkout = null })
                     }
-                    tab == 0 -> StatisticsScreen(workouts, selectedMonth, { selectedMonth = selectedMonth.minusMonths(1) }, { selectedMonth = selectedMonth.plusMonths(1) }, selectedMetric, { selectedMetric = it }, onDemo = {
+                    tab == 0 -> StatisticsScreen(workouts, selectedMonth, { selectedMonth = selectedMonth.minusMonths(1) }, { selectedMonth = selectedMonth.plusMonths(1) }, onDemo = {
                         scope.launch { seedDemo(dao); message = "Добавлены демонстрационные тренировки" }
                     })
                     tab == 1 -> WorkoutsScreen(workouts, filterSport, { filterSport = it }, onOpen = { selectedWorkout = it }, onImport = { importLauncher.launch(arrayOf("*/*")) }, onAdd = { showAddWorkout = true })
@@ -327,7 +332,7 @@ private fun MyGymApp() {
 @Composable
 private fun StatisticsScreen(
     workouts: List<WorkoutEntity>, month: YearMonth, previous: () -> Unit, next: () -> Unit,
-    selectedMetric: String, onMetric: (String) -> Unit, onDemo: () -> Unit
+    onDemo: () -> Unit
 ) {
     val monthWorkouts = workouts.filter { YearMonth.from(Instant.ofEpochMilli(it.startTime).atZone(ZoneId.systemDefault())) == month }
     val activeByDay = workouts.filter { it.activeSeconds > 0 }.groupBy {
@@ -395,10 +400,18 @@ private fun StatisticsScreen(
                         Text("Время по видам спорта", fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(16.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            DonutChart(sportsDuration.map { it.second.toFloat() }, Modifier.padding(6.dp).size(132.dp))
+                            DonutChart(
+                                sportsDuration.map { it.second.toFloat() },
+                                Modifier.padding(6.dp).size(132.dp),
+                                monochrome = true
+                            )
                             Column(Modifier.padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                 sportsDuration.forEach { (sport, seconds) ->
-                                    Text("$sport · ${seconds / 3600}ч ${seconds % 3600 / 60}м", color = Ink, style = MaterialTheme.typography.bodySmall)
+                                    SportLegendRow(
+                                        sport = sport,
+                                        value = "${seconds / 3600}ч ${seconds % 3600 / 60}м",
+                                        color = activityShade(sportsDuration.indexOfFirst { it.first == sport })
+                                    )
                                 }
                                 if (sportsDuration.isEmpty()) Text("Пока нет данных", color = Muted)
                             }
@@ -412,51 +425,75 @@ private fun StatisticsScreen(
                         Text("Средний пульс по видам спорта", fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(16.dp))
                         if (avgHr.isEmpty()) Text("Нет тренировок с пульсом за этот месяц", color = Muted)
-                        if (avgHr.isNotEmpty()) DonutChart(avgHr.map { it.second.toFloat() }, Modifier.padding(8.dp).size(128.dp))
-                        avgHr.forEach { (sport, hr) ->
-                            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(sport, modifier = Modifier.weight(1f))
-                                Text("$hr уд/мин", color = Green, fontWeight = FontWeight.Bold)
-                                Text(" · ${monthWorkouts.count { it.sport == sport && it.avgHeartRate != null }} тр.", color = Muted, style = MaterialTheme.typography.labelSmall)
+                        if (avgHr.isNotEmpty()) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                DonutChart(
+                                    avgHr.map { it.second.toFloat() },
+                                    Modifier.padding(8.dp).size(128.dp),
+                                    colors = avgHr.map { sportColor(it.first) }
+                                )
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    avgHr.forEach { (sport, hr) ->
+                                        SportLegendRow(
+                                            sport = sport,
+                                            value = "$hr уд/мин · ${monthWorkouts.count { it.sport == sport && it.avgHeartRate != null }} тр.",
+                                            color = sportColor(sport)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
             item {
+                val rpeGroups = listOf(
+                    "Легко · 1–3" to monthWorkouts.count { it.rpe in 1..3 },
+                    "Умеренно · 4–6" to monthWorkouts.count { it.rpe in 4..6 },
+                    "Тяжело · 7–8" to monthWorkouts.count { it.rpe in 7..8 },
+                    "Максимум · 9–10" to monthWorkouts.count { it.rpe in 9..10 }
+                ).filter { it.second > 0 }
                 Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text("Прогресс", fontWeight = FontWeight.Bold)
-                        Row(
-                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            listOf("Длительность", "Дистанция", "Пульс", "Мощность").forEach { m ->
-                                FilterChip(selected = selectedMetric == m, onClick = { onMetric(m) }, label = { Text(m, maxLines = 1, softWrap = false) })
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Распределение нагрузки · RPE", fontWeight = FontWeight.Bold)
+                        if (rpeGroups.isEmpty()) {
+                            Text("Добавляй RPE к тренировкам, чтобы увидеть распределение нагрузки", color = Muted)
+                        } else {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                DonutChart(rpeGroups.map { it.second.toFloat() }, Modifier.size(124.dp))
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    rpeGroups.forEachIndexed { index, item ->
+                                        SportLegendRow(item.first, "${item.second} тр.", listOf(AccentBlue, Green, AccentYellow, AccentPurple)[index])
+                                    }
+                                }
                             }
                         }
-                        val chartUnit = when (selectedMetric) {
-                            "Дистанция" -> "км"
-                            "Пульс" -> "уд/мин"
-                            "Мощность" -> "Вт"
-                            else -> "мин"
-                        }
-                        val chartValues = monthWorkouts.sortedBy { it.startTime }.mapNotNull { workout ->
-                            val value = when (selectedMetric) {
-                                "Дистанция" -> workout.distanceMeters?.div(1000.0)?.toFloat()
-                                "Пульс" -> workout.avgHeartRate?.toFloat()
-                                "Мощность" -> workout.avgPower?.toFloat()
-                                else -> workout.activeSeconds.takeIf { it > 0 }?.div(60f)
+                    }
+                }
+            }
+            item {
+                val sportSessions = sports.map { sport ->
+                    sport to monthWorkouts.count { it.sport == sport }
+                }.filter { it.second > 0 }
+                Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Развитие по видам спорта", fontWeight = FontWeight.Bold)
+                        if (sportSessions.isEmpty()) {
+                            Text("Пока нет тренировок", color = Muted)
+                        } else {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                DonutChart(
+                                    sportSessions.map { it.second.toFloat() },
+                                    Modifier.size(124.dp),
+                                    colors = sportSessions.map { sportColor(it.first) }
+                                )
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    sportSessions.forEach { (sport, count) ->
+                                        SportLegendRow(sport, "${count} тр.", sportColor(sport))
+                                    }
+                                }
                             }
-                            value?.let { workout.startTime to it }
                         }
-                        if (chartValues.size > 1) MetricChart(
-                            title = selectedMetric,
-                            unit = chartUnit,
-                            points = chartValues,
-                            timeLabels = true
-                        ) else Text("Недостаточно данных для графика", color = Muted)
-                        Text("Минимум · среднее · максимум; даты тренировок по горизонтали", color = Muted, style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
@@ -856,14 +893,33 @@ private fun UnitRow(title: String, selected: String, options: List<String>, onSe
 }
 
 @Composable
-private fun DonutChart(values: List<Float>, modifier: Modifier = Modifier) {
-    val colors = listOf(AccentRed, Green, AccentYellow, AccentPurple, AccentBlue)
+private fun SportLegendRow(sport: String, value: String, color: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(9.dp).background(color, RoundedCornerShape(50)))
+        Spacer(Modifier.width(8.dp))
+        Text(sport, modifier = Modifier.weight(1f), color = Ink, style = MaterialTheme.typography.bodySmall)
+        Text(value, color = Muted, style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+@Composable
+private fun DonutChart(
+    values: List<Float>,
+    modifier: Modifier = Modifier,
+    monochrome: Boolean = false,
+    colors: List<Color> = emptyList()
+) {
     Canvas(modifier) {
         val total = values.sum().takeIf { it > 0f } ?: return@Canvas
         var angle = -90f
         values.forEachIndexed { i, value ->
             val sweep = value / total * 360f
-            drawArc(colors[i % colors.size], angle, sweep, false, style = Stroke(width = 22.dp.toPx(), cap = StrokeCap.Butt))
+            val color = when {
+                colors.isNotEmpty() -> colors[i % colors.size]
+                monochrome -> activityShade(i)
+                else -> listOf(AccentBlue, Green, AccentYellow, AccentPurple)[i % 4]
+            }
+            drawArc(color, angle, sweep, false, style = Stroke(width = 22.dp.toPx(), cap = StrokeCap.Butt))
             angle += sweep
         }
     }
@@ -881,7 +937,7 @@ private fun MetricChart(
     val values = sorted.map { it.second }
     val minValue = values.minOrNull() ?: return
     val maxValue = values.maxOrNull() ?: return
-    val middleValue = (minValue + maxValue) / 2f
+    val middleValue = values.average().toFloat()
     Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel, contentColor = Ink)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, fontWeight = FontWeight.Bold)
@@ -904,13 +960,13 @@ private fun MetricLineChart(
 ) {
     val minValue = points.minOf { it.second }
     val maxValue = points.maxOf { it.second }
-    val midValue = (minValue + maxValue) / 2f
+    val midValue = points.map { it.second }.average().toFloat()
     val firstTime = points.first().first
     Canvas(modifier) {
         val left = 58.dp.toPx()
-        val right = 8.dp.toPx()
-        val top = 18.dp.toPx()
-        val bottom = 25.dp.toPx()
+        val right = 16.dp.toPx()
+        val top = 28.dp.toPx()
+        val bottom = 34.dp.toPx()
         val width = (size.width - left - right).coerceAtLeast(1f)
         val height = (size.height - top - bottom).coerceAtLeast(1f)
         val range = (maxValue - minValue).takeIf { it > 0f } ?: 1f
