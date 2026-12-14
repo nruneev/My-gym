@@ -85,7 +85,7 @@ object FitImporter {
         })
         context.contentResolver.openInputStream(uri).use { input ->
             requireNotNull(input) { "Не удалось открыть FIT-файл" }
-            require(decoder.checkFileIntegrity(input)) { "FIT-файл не прошёл проверку целостности" }
+            require(Decode().checkFileIntegrity(input)) { "FIT-файл не прошёл проверку целостности" }
         }
         context.contentResolver.openInputStream(uri).use { input ->
             requireNotNull(input) { "Не удалось повторно открыть FIT-файл" }
