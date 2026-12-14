@@ -1,331 +1,712 @@
 package com.nruneev.mygym
 
 import android.content.Context
+import android.net.Uri
 import android.os.Bundle
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Analytics
+import androidx.compose.material.icons.filled.DirectionsBike
 import androidx.compose.material.icons.filled.FitnessCenter
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowForward
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import org.json.JSONArray
-import org.json.JSONObject
-import java.text.SimpleDateFormat
-import java.util.Date
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.room.withTransaction
+import com.nruneev.mygym.data.*
+import kotlinx.coroutines.launch
+import java.io.File
+import java.time.Instant
+import java.time.YearMonth
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.UUID
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 
 private val Bg = Color(0xFF101411)
 private val Panel = Color(0xFF1B231D)
 private val Green = Color(0xFF9BE36D)
 private val Muted = Color(0xFF9BA99C)
-private val exerciseNames = listOf(
-    "Гравитрон на брусьях",
-    "Жим ногами в тренажёре",
-    "Сгибания на бицепс с гантелями",
-    "Верхняя тяга",
-    "Разведение рук на дельты в тренажёре"
-)
-private data class GymSet(val kg: String = "", val reps: String = "")
-private data class ExerciseEntry(val name: String, val sets: MutableList<GymSet> = mutableListOf(GymSet()))
-private data class Session(val date: String, val entries: MutableList<ExerciseEntry> = mutableListOf())
+private val sports = listOf("Велосипед", "Бег", "Плавание", "Силовая", "Другое")
+private val metricOptions = listOf("Вес" to "кг", "Рост" to "см", "Пульс покоя" to "уд/мин", "Максимальный пульс" to "уд/мин", "FTP" to "Вт", "Размер ноги" to "EU")
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { GymApp(this) }
+        setContent { MyGymApp() }
     }
 }
-
-private fun loadSessions(context: Context): MutableList<Session> = try {
-    val raw = context.getSharedPreferences("mygym", Context.MODE_PRIVATE).getString("sessions", "[]") ?: "[]"
-    val arr = JSONArray(raw)
-    MutableList(arr.length()) { i ->
-        val obj = arr.getJSONObject(i)
-        val exArr = obj.getJSONArray("entries")
-        val entries = MutableList(exArr.length()) { j ->
-            val ex = exArr.getJSONObject(j)
-            val setArr = ex.getJSONArray("sets")
-            val sets = MutableList(setArr.length()) { k ->
-                val s = setArr.getJSONObject(k)
-                GymSet(s.optString("kg"), s.optString("reps"))
-            }
-            ExerciseEntry(ex.getString("name"), sets)
-        }
-        Session(obj.getString("date"), entries)
-    }
-} catch (_: Exception) { mutableListOf() }
-
-private fun saveSessions(context: Context, sessions: List<Session>) {
-    val arr = JSONArray()
-    sessions.forEach { session ->
-        val exArr = JSONArray()
-        session.entries.forEach { ex ->
-            val setArr = JSONArray()
-            ex.sets.forEach { set -> setArr.put(JSONObject().put("kg", set.kg).put("reps", set.reps)) }
-            exArr.put(JSONObject().put("name", ex.name).put("sets", setArr))
-        }
-        arr.put(JSONObject().put("date", session.date).put("entries", exArr))
-    }
-    context.getSharedPreferences("mygym", Context.MODE_PRIVATE).edit().putString("sessions", arr.toString()).apply()
-}
-private fun today() = SimpleDateFormat("d MMMM yyyy", Locale("ru")).format(Date())
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun GymApp(context: Context) {
-    val sessions = remember { mutableStateListOf<Session>().also { it.addAll(loadSessions(context)) } }
-    var selectedSession by remember { mutableIntStateOf(0) }
+private fun MyGymApp() {
+    val context = LocalContext.current
+    val db = remember { AppDatabase.get(context) }
+    val dao = remember { db.workoutDao() }
+    val workouts by dao.observeWorkouts().collectAsState(initial = emptyList())
+    val exercises by dao.observeExercises().collectAsState(initial = emptyList())
+    val metrics by dao.observeMetrics().collectAsState(initial = emptyList())
+    val scope = rememberCoroutineScope()
     var tab by remember { mutableIntStateOf(0) }
-    var showPicker by remember { mutableStateOf(false) }
-    var chosenExercise by remember { mutableStateOf(exerciseNames.first()) }
-    var expandedHistory by remember { mutableIntStateOf(-1) }
-    var revision by remember { mutableIntStateOf(0) }
-    fun changed() { saveSessions(context, sessions); revision++ }
-    fun ensureSession(): Int {
-        if (sessions.isEmpty()) sessions.add(Session(today()))
-        return sessions.lastIndex
+    var selectedWorkout by remember { mutableStateOf<String?>(null) }
+    var showAddWorkout by remember { mutableStateOf(false) }
+    var showAddExercise by remember { mutableStateOf(false) }
+    var showMetric by remember { mutableStateOf(false) }
+    var selectedMonth by remember { mutableStateOf(YearMonth.now()) }
+    var filterSport by remember { mutableStateOf("Все") }
+    var message by remember { mutableStateOf<String?>(null) }
+    var selectedMetric by remember { mutableStateOf("Длительность") }
+
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) scope.launch {
+            runCatching {
+                val parsed = FitImporter.parse(context, uri)
+                val existing = workouts.firstOrNull {
+                    it.sport == parsed.workout.sport &&
+                        kotlin.math.abs(it.startTime - parsed.workout.startTime) < 5 * 60 * 1000 &&
+                        kotlin.math.abs(it.durationSeconds - parsed.workout.durationSeconds) < 15 * 60
+                }
+                if (existing == null) {
+                    dao.upsertWorkout(parsed.workout)
+                    dao.upsertSamples(parsed.samples)
+                    message = "Импортировано: ${parsed.workout.sport}"
+                } else {
+                    val merged = existing.copy(
+                        durationSeconds = parsed.workout.durationSeconds.takeIf { it > 0 } ?: existing.durationSeconds,
+                        activeSeconds = parsed.workout.activeSeconds.takeIf { it > 0 } ?: existing.activeSeconds,
+                        distanceMeters = parsed.workout.distanceMeters ?: existing.distanceMeters,
+                        avgHeartRate = parsed.workout.avgHeartRate ?: existing.avgHeartRate,
+                        maxHeartRate = parsed.workout.maxHeartRate ?: existing.maxHeartRate,
+                        avgPower = parsed.workout.avgPower ?: existing.avgPower,
+                        maxPower = parsed.workout.maxPower ?: existing.maxPower,
+                        avgCadence = parsed.workout.avgCadence ?: existing.avgCadence,
+                        source = if (existing.source == "manual") "manual + FIT" else existing.source + " + FIT",
+                        sourceKey = parsed.workout.sourceKey
+                    )
+                    dao.upsertWorkout(merged)
+                    dao.upsertSamples(parsed.samples.map { it.copy(workoutId = existing.id) })
+                    message = "Данные FIT объединены с существующей тренировкой"
+                }
+            }.onFailure { message = "Не удалось импортировать FIT: ${it.message ?: "ошибка файла"}" }
+        }
     }
-    val session = sessions.getOrNull(selectedSession.coerceIn(0, (sessions.size - 1).coerceAtLeast(0)))
-    revision
+
+    val backupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) scope.launch {
+            runCatching {
+                db.openHelper.writableDatabase.execSQL("PRAGMA wal_checkpoint(FULL)")
+                val databaseFile = context.getDatabasePath("mygym.db")
+                context.contentResolver.openOutputStream(uri)?.use { output ->
+                    ZipOutputStream(output).use { zip ->
+                        zip.putNextEntry(ZipEntry("mygym.db"))
+                        databaseFile.inputStream().use { it.copyTo(zip) }
+                        zip.closeEntry()
+                        zip.putNextEntry(ZipEntry("backup-info.txt"))
+                        zip.write("My Gym backup v1".toByteArray())
+                        zip.closeEntry()
+                    }
+                } ?: error("Не удалось создать файл")
+                message = "Резервная копия создана"
+            }.onFailure { message = "Ошибка резервного копирования: ${it.message}" }
+        }
+    }
+    val restoreLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            runCatching {
+                val temp = File(context.cacheDir, "restore-mygym.db")
+                var found = false
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    ZipInputStream(input).use { zip ->
+                        while (true) {
+                            val entry = zip.nextEntry ?: break
+                            if (entry.name == "mygym.db") {
+                                temp.outputStream().use { zip.copyTo(it) }
+                                found = true
+                            }
+                            zip.closeEntry()
+                        }
+                    }
+                } ?: error("Не удалось открыть архив")
+                require(found) { "В архиве нет базы My Gym" }
+                AppDatabase.closeInstance()
+                temp.copyTo(context.getDatabasePath("mygym.db"), overwrite = true)
+                File(context.getDatabasePath("mygym.db").path + "-wal").delete()
+                File(context.getDatabasePath("mygym.db").path + "-shm").delete()
+                message = "Копия восстановлена. Перезапусти приложение для обновления данных."
+            }.onFailure { message = "Не удалось восстановить копию: ${it.message}" }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (exercises.isEmpty()) {
+            listOf(
+                ExerciseEntity("pullup", "Гравитрон на брусьях", "Грудь, трицепс", "Контролируемо опускайся и выжимай себя вверх без рывка.", "Не раскачивайся, плечи держи стабильно."),
+                ExerciseEntity("legpress", "Жим ногами в тренажёре", "Квадрицепс, ягодицы", "Плавно опускай платформу и выжимай без резкого разгибания коленей.", "Не отрывай таз от спинки."),
+                ExerciseEntity("curl", "Сгибания на бицепс с гантелями", "Бицепс", "Держи локти рядом с корпусом, сгибай руки без раскачивания.", "Не помогай себе корпусом."),
+                ExerciseEntity("pulldown", "Верхняя тяга", "Широчайшие", "Тяни рукоять к верхней части груди, направляя локти вниз.", "Не тяни за голову."),
+                ExerciseEntity("lateral", "Разведение рук на дельты", "Дельты", "Плавно разводи слегка согнутые руки в стороны.", "Не поднимай плечи.")
+            ).forEach { dao.upsertExercise(it) }
+        }
+    }
+
     MaterialTheme(colorScheme = darkColorScheme(
         background = Bg, surface = Panel, primary = Green, onPrimary = Color(0xFF172012),
         onBackground = Color.White, onSurface = Color.White, secondary = Muted
     )) {
-        Scaffold(containerColor = Bg, bottomBar = {
-            NavigationBar(containerColor = Panel) {
-                NavigationBarItem(selected = tab == 0, onClick = { tab = 0 }, icon = { Icon(Icons.Default.Home, null) }, label = { Text("Тренировка") })
-                NavigationBarItem(selected = tab == 1, onClick = { tab = 1 }, icon = { Icon(Icons.Default.History, null) }, label = { Text("История") })
-                NavigationBarItem(selected = tab == 2, onClick = { tab = 2 }, icon = { Icon(Icons.Default.FitnessCenter, null) }, label = { Text("Упражнения") })
+        Scaffold(
+            containerColor = Bg,
+            bottomBar = {
+                NavigationBar(containerColor = Panel) {
+                    NavigationBarItem(selected = tab == 0, onClick = { tab = 0; selectedWorkout = null }, icon = { Icon(Icons.Default.Analytics, null) }, label = { Text("Статистика") })
+                    NavigationBarItem(selected = tab == 1, onClick = { tab = 1; selectedWorkout = null }, icon = { Icon(Icons.Default.History, null) }, label = { Text("Тренировки") })
+                    NavigationBarItem(selected = tab == 2, onClick = { tab = 2; selectedWorkout = null }, icon = { Icon(Icons.Default.FitnessCenter, null) }, label = { Text("Упражнения") })
+                    NavigationBarItem(selected = tab == 3, onClick = { tab = 3; selectedWorkout = null }, icon = { Icon(Icons.Default.Person, null) }, label = { Text("Профиль") })
+                    NavigationBarItem(selected = tab == 4, onClick = { tab = 4; selectedWorkout = null }, icon = { Icon(Icons.Default.MoreHoriz, null) }, label = { Text("Ещё") })
+                }
             }
-        }) { padding ->
-            Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp)) {
-                Spacer(Modifier.height(18.dp))
-                Text("MY GYM", color = Green, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                Text(listOf("Тренировка", "История занятий", "Упражнения")[tab], style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(16.dp))
-                when (tab) {
-                    0 -> {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(session?.date ?: today(), color = Muted, modifier = Modifier.weight(1f))
-                            OutlinedButton(onClick = { sessions.add(Session(today())); selectedSession = sessions.lastIndex; changed() }) {
-                                Icon(Icons.Default.Add, null); Spacer(Modifier.width(4.dp)); Text("Новое занятие")
+        ) { padding ->
+            Column(Modifier.fillMaxSize().padding(padding)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("MY GYM", color = Green, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        Text(
+                            if (selectedWorkout != null) "Тренировка" else listOf("Статистика", "Тренировки", "Упражнения", "Профиль", "Настройки")[tab],
+                            style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold
+                        )
+                    }
+                    if (tab == 1 && selectedWorkout == null) {
+                        IconButton(onClick = { importLauncher.launch(arrayOf("*/*")) }) { Icon(Icons.Default.FileOpen, "Импорт FIT") }
+                        IconButton(onClick = { showAddWorkout = true }) { Icon(Icons.Default.Add, "Добавить") }
+                    }
+                    if (tab == 2) IconButton(onClick = { showAddExercise = true }) { Icon(Icons.Default.Add, "Добавить упражнение") }
+                    if (selectedWorkout != null) IconButton(onClick = { selectedWorkout = null }) { Icon(Icons.Default.ArrowBack, "Назад") }
+                }
+                when {
+                    selectedWorkout != null -> {
+                        val workout = workouts.firstOrNull { it.id == selectedWorkout }
+                        if (workout != null) WorkoutDetails(workout, dao, onMessage = { message = it }, onBack = { selectedWorkout = null })
+                    }
+                    tab == 0 -> StatisticsScreen(workouts, selectedMonth, { selectedMonth = selectedMonth.minusMonths(1) }, { selectedMonth = selectedMonth.plusMonths(1) }, selectedMetric, { selectedMetric = it }, onDemo = {
+                        scope.launch { seedDemo(dao); message = "Добавлены демонстрационные тренировки" }
+                    })
+                    tab == 1 -> WorkoutsScreen(workouts, filterSport, { filterSport = it }, onOpen = { selectedWorkout = it }, onImport = { importLauncher.launch(arrayOf("*/*")) }, onAdd = { showAddWorkout = true })
+                    tab == 2 -> ExercisesScreen(exercises, workouts, onAdd = { showAddExercise = true })
+                    tab == 3 -> ProfileScreen(metrics, onAdd = { showMetric = true })
+                    else -> SettingsScreen(
+                        context,
+                        onBackup = { backupLauncher.launch("mygym-backup-${System.currentTimeMillis()}.zip") },
+                        onRestore = { restoreLauncher.launch(arrayOf("application/zip", "application/octet-stream")) }
+                    )
+                }
+            }
+        }
+    }
+
+    if (showAddWorkout) AddWorkoutDialog(
+        onDismiss = { showAddWorkout = false },
+        onSave = { sport, date, duration, distance, hr, rpe, notes ->
+            scope.launch {
+                dao.upsertWorkout(WorkoutEntity(
+                    id = UUID.randomUUID().toString(),
+                    startTime = date,
+                    sport = sport,
+                    durationSeconds = duration * 60L,
+                    activeSeconds = duration * 60L,
+                    distanceMeters = distance.takeIf { it > 0.0 }?.times(1000.0),
+                    avgHeartRate = hr.takeIf { it > 0 },
+                    rpe = rpe,
+                    notes = notes,
+                    source = "manual",
+                    isManual = true
+                ))
+                showAddWorkout = false
+                message = "Тренировка сохранена"
+            }
+        }
+    )
+    if (showAddExercise) AddExerciseDialog(onDismiss = { showAddExercise = false }, onSave = { name, muscles, technique ->
+        scope.launch {
+            dao.upsertExercise(ExerciseEntity(UUID.randomUUID().toString(), name, muscles, technique, ""))
+            showAddExercise = false
+            message = "Упражнение добавлено"
+        }
+    })
+    if (showMetric) AddMetricDialog(onDismiss = { showMetric = false }, onSave = { key, value, unit ->
+        scope.launch { dao.upsertMetric(ProfileMetricEntity(metricKey = key, value = value, unit = unit, effectiveAt = System.currentTimeMillis())); showMetric = false }
+    })
+    message?.let { msg ->
+        AlertDialog(onDismissRequest = { message = null }, title = { Text("My Gym") }, text = { Text(msg) }, confirmButton = { TextButton(onClick = { message = null }) { Text("ОК") } })
+    }
+}
+
+@Composable
+private fun StatisticsScreen(
+    workouts: List<WorkoutEntity>, month: YearMonth, previous: () -> Unit, next: () -> Unit,
+    selectedMetric: String, onMetric: (String) -> Unit, onDemo: () -> Unit
+) {
+    val monthWorkouts = workouts.filter { YearMonth.from(Instant.ofEpochMilli(it.startTime).atZone(ZoneId.systemDefault())) == month }
+    val activeByDay = workouts.filter { it.activeSeconds > 0 }.groupBy {
+        Instant.ofEpochMilli(it.startTime).atZone(ZoneId.systemDefault()).toLocalDate()
+    }.mapValues { it.value.sumOf { w -> w.activeSeconds } }
+    val values = activeByDay.values.sorted()
+    val thresholds = if (values.isEmpty()) listOf(0L, 0L, 0L, 0L) else listOf(
+        values[(values.size * .25).toInt().coerceAtMost(values.lastIndex)],
+        values[(values.size * .50).toInt().coerceAtMost(values.lastIndex)],
+        values[(values.size * .75).toInt().coerceAtMost(values.lastIndex)],
+        values.last()
+    )
+    val dayCount = month.lengthOfMonth()
+    val firstOffset = (month.atDay(1).dayOfWeek.value + 6) % 7
+    val calendarCells = (0 until firstOffset).map { 0 } + (1..dayCount).toList()
+    val totalMinutes = monthWorkouts.sumOf { it.activeSeconds } / 60
+    val sportsDuration = sports.map { s -> s to monthWorkouts.filter { it.sport == s }.sumOf { it.activeSeconds } }.filter { it.second > 0 }
+    val avgHr = sports.mapNotNull { s ->
+        val ws = monthWorkouts.filter { it.sport == s && it.avgHeartRate != null && it.activeSeconds > 0 }
+        if (ws.isEmpty()) null else s to (ws.sumOf { it.avgHeartRate!!.toLong() * it.activeSeconds } / ws.sumOf { it.activeSeconds }).toInt()
+    }
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = previous) { Icon(Icons.Default.ArrowBack, null) }
+            Text(month.format(DateTimeFormatter.ofPattern("LLLL yyyy", Locale("ru"))).replaceFirstChar { it.uppercase() }, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center, fontWeight = FontWeight.SemiBold)
+            IconButton(onClick = next) { Icon(Icons.Default.ArrowForward, null) }
+        }
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("Активность", fontWeight = FontWeight.Bold)
+                        Text("${totalMinutes / 60} ч ${totalMinutes % 60} мин за месяц", color = Green, style = MaterialTheme.typography.headlineSmall)
+                        Spacer(Modifier.height(12.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) { listOf("Пн","Вт","Ср","Чт","Пт","Сб","Вс").forEach { Text(it, modifier = Modifier.weight(1f), color = Muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center, style = MaterialTheme.typography.labelSmall) } }
+                        val rows = calendarCells.chunked(7)
+                        rows.forEach { week ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.padding(top = 5.dp)) {
+                                week.forEach { day ->
+                                    val seconds = if (day == 0) 0L else activeByDay[month.atDay(day)] ?: 0L
+                                    val level = when {
+                                        seconds <= 0 -> 0
+                                        seconds <= thresholds[0] -> 1
+                                        seconds <= thresholds[1] -> 2
+                                        seconds <= thresholds[2] -> 3
+                                        else -> 4
+                                    }
+                                    Box(Modifier.weight(1f).aspectRatio(1f).background(
+                                        listOf(Color(0xFF26312A), Color(0xFF355333), Color(0xFF4E7B43), Color(0xFF78B957), Green)[level],
+                                        RoundedCornerShape(4.dp)
+                                    ), contentAlignment = Alignment.Center) {
+                                        if (day > 0) Text(day.toString(), style = MaterialTheme.typography.labelSmall, color = if (level >= 3) Bg else Color.White)
+                                    }
+                                }
+                                repeat(7 - week.size) { Spacer(Modifier.weight(1f)) }
                             }
                         }
+                        Text("Шкала адаптируется по всей истории тренировок", color = Muted, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 8.dp))
+                    }
+                }
+            }
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("Время по видам спорта", fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(10.dp))
-                        if (session == null || session.entries.isEmpty()) {
-                            EmptyState("Пока нет упражнений", "Добавь первое упражнение в сегодняшнюю тренировку.")
-                        } else {
-                            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                itemsIndexed(session.entries.toList()) { index, entry ->
-                                    ExerciseCard(entry,
-                                        onAddSet = { entry.sets.add(GymSet()); changed() },
-                                        onRemove = { session.entries.removeAt(index); changed() },
-                                        onSetChange = { setIndex, set -> entry.sets[setIndex] = set; changed() },
-                                        onRemoveSet = { setIndex -> if (entry.sets.size > 1) entry.sets.removeAt(setIndex); changed() })
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            DonutChart(sportsDuration.map { it.second.toFloat() }, Modifier.size(132.dp))
+                            Column(Modifier.padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                sportsDuration.forEach { (sport, seconds) ->
+                                    Text("$sport · ${seconds / 3600}ч ${seconds % 3600 / 60}м", color = Color.White, style = MaterialTheme.typography.bodySmall)
                                 }
-                            }
-                        }
-                        Button(onClick = { showPicker = true }, modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp), shape = RoundedCornerShape(14.dp)) {
-                            Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Добавить упражнение")
-                        }
-                    }
-                    1 -> {
-                        if (sessions.isEmpty()) EmptyState("История пуста", "Твои занятия появятся здесь.")
-                        else LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            itemsIndexed(sessions.indices.reversed().toList()) { _, realIndex ->
-                                val item = sessions[realIndex]
-                                Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
-                                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Column(Modifier.weight(1f).clickable { expandedHistory = if (expandedHistory == realIndex) -1 else realIndex }) {
-                                                Text(item.date, fontWeight = FontWeight.Bold)
-                                                Text("${item.entries.size} упражнений · ${item.entries.sumOf { it.sets.size }} подходов", color = Muted)
-                                            }
-                                            IconButton(onClick = { sessions.removeAt(realIndex); selectedSession = (sessions.size - 1).coerceAtLeast(0); changed() }) {
-                                                Icon(Icons.Default.Delete, "Удалить занятие", tint = Color(0xFFFF7B72))
-                                            }
-                                        }
-                                        if (expandedHistory == realIndex) item.entries.forEach { ex ->
-                                            Text(ex.name, color = Green, modifier = Modifier.padding(top = 8.dp))
-                                            ex.sets.forEachIndexed { i, set -> Text("Подход ${i + 1}: ${set.kg} кг × ${set.reps}", color = Muted) }
-                                        }
-                                        TextButton(onClick = { selectedSession = realIndex; tab = 0 }) { Text("Открыть тренировку") }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        itemsIndexed(exerciseNames) { _, name ->
-                            val allSets = sessions.flatMap { s -> s.entries.filter { it.name == name }.flatMap { it.sets } }
-                            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
-                                Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                                    Text(emoji(name), style = MaterialTheme.typography.headlineLarge)
-                                    Text(name, fontWeight = FontWeight.Bold)
-                                    Text(hint(name), color = Muted, style = MaterialTheme.typography.bodySmall)
-                                    Spacer(Modifier.height(8.dp))
-                                    TechniqueBlock(name)
-                                    if (allSets.isNotEmpty()) {
-                                        Spacer(Modifier.height(8.dp)); Text("Динамика веса", color = Green)
-                                        MiniChart(allSets.mapNotNull { it.kg.replace(',', '.').toFloatOrNull() })
-                                    }
-                                }
+                                if (sportsDuration.isEmpty()) Text("Пока нет данных", color = Muted)
                             }
                         }
                     }
                 }
             }
-        }
-        if (showPicker) {
-            AlertDialog(onDismissRequest = { showPicker = false },
-                title = { Text("Выбрать упражнение") },
-                text = { Column { exerciseNames.forEach { name ->
-                    Row(Modifier.fillMaxWidth().clickable { chosenExercise = name }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = chosenExercise == name, onClick = { chosenExercise = name }); Text(name)
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("Средний пульс по видам спорта", fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(10.dp))
+                        if (avgHr.isEmpty()) Text("Нет тренировок с пульсом за этот месяц", color = Muted)
+                        avgHr.forEach { (sport, hr) ->
+                            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(sport, modifier = Modifier.weight(1f))
+                                Text("$hr уд/мин", color = Green, fontWeight = FontWeight.Bold)
+                                Text(" · ${monthWorkouts.count { it.sport == sport && it.avgHeartRate != null }} тр.", color = Muted, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
                     }
-                } } },
-                confirmButton = { TextButton(onClick = {
-                    val idx = ensureSession()
-                    if (sessions[idx].entries.none { it.name == chosenExercise }) sessions[idx].entries.add(ExerciseEntry(chosenExercise))
-                    selectedSession = idx; changed(); showPicker = false
-                }) { Text("Добавить") } },
-                dismissButton = { TextButton(onClick = { showPicker = false }) { Text("Отмена") } }
-            )
+                }
+            }
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("Прогресс", fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 8.dp)) {
+                            listOf("Длительность", "Дистанция", "Пульс", "Мощность").forEach { m ->
+                                FilterChip(selected = selectedMetric == m, onClick = { onMetric(m) }, label = { Text(m) })
+                            }
+                        }
+                        val chartValues = monthWorkouts.sortedBy { it.startTime }.mapNotNull {
+                            when (selectedMetric) {
+                                "Дистанция" -> it.distanceMeters?.div(1000.0)?.toFloat()
+                                "Пульс" -> it.avgHeartRate?.toFloat()
+                                "Мощность" -> it.avgPower?.toFloat()
+                                else -> it.activeSeconds.div(60).toFloat()
+                            }
+                        }
+                        SimpleLineChart(chartValues, Modifier.fillMaxWidth().height(120.dp))
+                        Text("Значения тренировок за выбранный месяц", color = Muted, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+            if (workouts.isEmpty()) item { OutlinedButton(onClick = onDemo, modifier = Modifier.fillMaxWidth()) { Text("Добавить демонстрационные данные") } }
         }
     }
 }
 
 @Composable
-private fun ExerciseCard(entry: ExerciseEntry, onAddSet: () -> Unit, onRemove: () -> Unit, onSetChange: (Int, GymSet) -> Unit, onRemoveSet: (Int) -> Unit) {
-    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
-        Column(Modifier.fillMaxWidth().padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(emoji(entry.name), style = MaterialTheme.typography.headlineMedium)
-                Spacer(Modifier.width(10.dp)); Text(entry.name, modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold)
-                IconButton(onClick = onRemove) { Icon(Icons.Default.Delete, "Удалить упражнение", tint = Color(0xFFFF7B72)) }
-            }
-            Text(hint(entry.name), color = Muted, style = MaterialTheme.typography.bodySmall)
-            Spacer(Modifier.height(6.dp))
-            TechniqueBlock(entry.name)
-            Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth()) {
-                Text("№", color = Muted, modifier = Modifier.weight(0.35f))
-                Text(if (entry.name.startsWith("Гравитрон")) "ПОМОЩЬ, КГ" else "ВЕС, КГ", color = Muted, modifier = Modifier.weight(1f))
-                Text("ПОВТОРЫ", color = Muted, modifier = Modifier.weight(1f))
-            }
-            entry.sets.forEachIndexed { i, set ->
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 5.dp)) {
-                    Text("${i + 1}", modifier = Modifier.weight(0.35f), color = Green, fontWeight = FontWeight.Bold)
-                    NumberField(set.kg, "кг", Modifier.weight(1f)) { onSetChange(i, set.copy(kg = it)) }
-                    Spacer(Modifier.width(8.dp))
-                    NumberField(set.reps, "раз", Modifier.weight(1f)) { onSetChange(i, set.copy(reps = it)) }
-                    if (entry.sets.size > 1) IconButton(onClick = { onRemoveSet(i) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.Delete, null, tint = Muted) }
-                }
-            }
-            TextButton(onClick = onAddSet) { Icon(Icons.Default.Add, null); Text("Добавить подход") }
+private fun WorkoutsScreen(workouts: List<WorkoutEntity>, filter: String, onFilter: (String) -> Unit, onOpen: (String) -> Unit, onImport: () -> Unit, onAdd: () -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("Все") + sports.forEach { }
+            val filters = listOf("Все") + sports
+            filters.forEach { f -> FilterChip(selected = filter == f, onClick = { onFilter(f) }, label = { Text(f) }) }
         }
-    }
-}
-@Composable
-private fun TechniqueBlock(name: String) {
-    var expanded by remember(name) { mutableStateOf(false) }
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF222D24)),
-        shape = RoundedCornerShape(12.dp)
-    ) {
-        Column(Modifier.fillMaxWidth()) {
-            TextButton(
-                onClick = { expanded = !expanded },
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
-            ) {
-                Text("Техника выполнения", color = Green, modifier = Modifier.weight(1f))
-                Text(if (expanded) "−" else "+", color = Green, fontWeight = FontWeight.Bold)
-            }
-            if (expanded) {
-                Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
-                    Text(technique(name), color = Color.White, style = MaterialTheme.typography.bodySmall)
-                    Spacer(Modifier.height(8.dp))
-                    Text("Обрати внимание", color = Green, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
-                    Text(techniqueFocus(name), color = Muted, style = MaterialTheme.typography.bodySmall)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = onImport, modifier = Modifier.weight(1f)) { Icon(Icons.Default.FileOpen, null); Text("Импорт FIT") }
+            Button(onClick = onAdd, modifier = Modifier.weight(1f)) { Icon(Icons.Default.Add, null); Text("Вручную") }
+        }
+        val shown = workouts.filter { filter == "Все" || it.sport == filter }
+        if (shown.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Пока нет тренировок", color = Muted) }
+        else LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(shown, key = { it.id }) { w ->
+                Card(Modifier.fillMaxWidth().clickable { onOpen(w.id) }, colors = CardDefaults.cardColors(containerColor = Panel)) {
+                    Column(Modifier.padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(w.sport, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            Text(if (w.source.contains("FIT")) "FIT" else "Ручная", color = Green, style = MaterialTheme.typography.labelSmall)
+                        }
+                        Text(DateTimeFormatter.ofPattern("dd.MM.yyyy · HH:mm").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(w.startTime)), color = Muted)
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 8.dp)) {
+                            Text("${w.activeSeconds / 60} мин")
+                            w.distanceMeters?.let { Text("${"%.2f".format(it / 1000)} км") }
+                            w.avgHeartRate?.let { Text("$it уд/мин") }
+                            w.rpe?.let { Text("RPE $it/10") }
+                        }
+                    }
                 }
             }
         }
     }
 }
 
-private fun technique(name: String) = when {
-    name.startsWith("Гравитрон") -> "Встань на платформу, возьмись за брусья и опускайся контролируемо. Из нижней точки выжимай себя вверх без рывка, сохраняя устойчивое положение корпуса."
-    name.startsWith("Жим") -> "Сядь так, чтобы таз и спина плотно прилегали к спинке. Поставь стопы на платформу примерно на ширине плеч, плавно опускай платформу до комфортной глубины и выжимай её без резкого разгибания коленей."
-    name.startsWith("Сгибания") -> "Встань устойчиво, держи локти рядом с корпусом. Сгибай руки без раскачивания, поднимай гантели плавно и медленно опускай в исходное положение."
-    name.startsWith("Верхняя тяга") -> "Сядь, зафиксируй бёдра под валиками и возьмись за рукоять. Потяни её к верхней части груди, направляя локти вниз, затем плавно выпрями руки."
-    else -> "Сядь ровно и прижми спину к опоре. Слегка согнутыми руками плавно разводи рукояти в стороны, затем медленно верни их в исходное положение."
-}
-
-private fun techniqueFocus(name: String) = when {
-    name.startsWith("Гравитрон") -> "Не раскачивайся и не проваливай плечи. Двигайся в комфортной амплитуде; уменьшая противовес, постепенно повышай нагрузку."
-    name.startsWith("Жим") -> "Колени направлены туда же, куда носки. Не отрывай таз от сиденья и не блокируй колени в верхней точке."
-    name.startsWith("Сгибания") -> "Не помогай себе корпусом и не уводи локти вперёд. Запястья держи нейтрально, не бросай гантели вниз."
-    name.startsWith("Верхняя тяга") -> "Не отклоняй корпус назад и не тяни рукоять за голову. Не дёргай вес и не поднимай плечи к ушам."
-    else -> "Не поднимай плечи и не превращай движение в мах. Не выпрямляй локти полностью; выбирай вес, который позволяет сохранять контроль."
+@Composable
+private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, onMessage: (String) -> Unit, onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var samples by remember(workout.id) { mutableStateOf<List<WorkoutSampleEntity>>(emptyList()) }
+    var sets by remember(workout.id) { mutableStateOf<List<ExerciseSetEntity>>(emptyList()) }
+    var allExercises by remember { mutableStateOf<List<ExerciseEntity>>(emptyList()) }
+    var showRpe by remember { mutableStateOf(false) }
+    var rpe by remember { mutableIntStateOf(workout.rpe ?: 5) }
+    LaunchedEffect(workout.id) {
+        samples = dao.getSamples(workout.id)
+        sets = dao.getExerciseSets(workout.id)
+        dao.observeExercises().collect { allExercises = it }
+    }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.padding(16.dp)) {
+                    Text(workout.sport, color = Green, fontWeight = FontWeight.Bold)
+                    Text(DateTimeFormatter.ofPattern("dd MMMM yyyy, HH:mm", Locale("ru")).withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(workout.startTime)))
+                    Text("${workout.activeSeconds / 60} мин активного времени", style = MaterialTheme.typography.headlineSmall)
+                    workout.distanceMeters?.let { Text("${"%.2f".format(it / 1000)} км") }
+                    workout.avgHeartRate?.let { Text("Пульс: $it средний · ${workout.maxHeartRate ?: "—"} максимальный") }
+                    workout.avgPower?.let { Text("Мощность: $it Вт · макс. ${workout.maxPower ?: "—"} Вт") }
+                    workout.avgCadence?.let { Text("Каденс: $it об/мин") }
+                    Text("Источник: ${workout.source}", color = Muted, style = MaterialTheme.typography.labelSmall)
+                    TextButton(onClick = { showRpe = true }) { Text("RPE: ${workout.rpe?.let { "$it/10" } ?: "не задан"} · изменить") }
+                }
+            }
+        }
+        if (samples.any { it.heartRate != null }) item {
+            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("Пульс по ходу тренировки", fontWeight = FontWeight.Bold)
+                    SimpleLineChart(samples.mapNotNull { it.heartRate?.toFloat() }, Modifier.fillMaxWidth().height(110.dp))
+                }
+            }
+        }
+        if (samples.count { it.latitude != null && it.longitude != null } > 1) item {
+            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.padding(12.dp)) {
+                    Text("Маршрут", fontWeight = FontWeight.Bold)
+                    RouteMap(samples.filter { it.latitude != null && it.longitude != null }, Modifier.fillMaxWidth().height(240.dp))
+                    val altitude = samples.mapNotNull { it.altitudeMeters?.toFloat() }
+                    if (altitude.size > 1) {
+                        Text("Профиль высоты", color = Muted)
+                        SimpleLineChart(altitude, Modifier.fillMaxWidth().height(80.dp))
+                    }
+                }
+            }
+        }
+        if (workout.sport == "Силовая") item {
+            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("Упражнения и подходы", fontWeight = FontWeight.Bold)
+                    sets.forEach { set ->
+                        val name = allExercises.firstOrNull { it.id == set.exerciseId }?.name ?: "Упражнение"
+                        Text("$name · ${set.kind}: ${set.weightKg ?: "—"} кг × ${set.reps ?: "—"}")
+                    }
+                    Text("Добавление подходов доступно через каталог упражнений в следующем проходе демо.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+    if (showRpe) AlertDialog(
+        onDismissRequest = { showRpe = false },
+        title = { Text("Оценка нагрузки (RPE)") },
+        text = { Column {
+            Text("$rpe / 10", color = Green, style = MaterialTheme.typography.headlineMedium)
+            Slider(value = rpe.toFloat(), onValueChange = { rpe = it.toInt() }, valueRange = 1f..10f, steps = 8)
+            Text("1 — очень легко · 10 — максимальное усилие", color = Muted)
+        } },
+        confirmButton = { TextButton(onClick = { scope.launch { dao.upsertWorkout(workout.copy(rpe = rpe)); showRpe = false } }) { Text("Сохранить") } },
+        dismissButton = { TextButton(onClick = { showRpe = false }) { Text("Отмена") } }
+    )
 }
 
 @Composable
-private fun NumberField(value: String, label: String, modifier: Modifier, onChange: (String) -> Unit) {
-    OutlinedTextField(value = value, onValueChange = { onChange(it.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(6)) },
-        modifier = modifier, singleLine = true, placeholder = { Text(label, color = Muted) },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), shape = RoundedCornerShape(10.dp),
-        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Green, unfocusedBorderColor = Color(0xFF39453B), cursorColor = Green))
+private fun ExercisesScreen(exercises: List<ExerciseEntity>, workouts: List<WorkoutEntity>, onAdd: () -> Unit) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        items(exercises, key = { it.id }) { ex ->
+            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.padding(16.dp)) {
+                    Text(ex.name, fontWeight = FontWeight.Bold)
+                    Text(ex.muscleGroups, color = Green, style = MaterialTheme.typography.labelSmall)
+                    if (ex.technique.isNotBlank()) Text(ex.technique, color = Muted, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        item { OutlinedButton(onClick = onAdd, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Add, null); Text("Добавить упражнение") } }
+    }
 }
+
 @Composable
-private fun MiniChart(values: List<Float>) {
-    if (values.size < 2) { Text("Добавь ещё подходы, чтобы увидеть динамику.", color = Muted, style = MaterialTheme.typography.bodySmall); return }
-    Canvas(Modifier.fillMaxWidth().height(76.dp).padding(vertical = 8.dp)) {
+private fun ProfileScreen(metrics: List<ProfileMetricEntity>, onAdd: () -> Unit) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("Физические показатели", fontWeight = FontWeight.Bold)
+                    Text("Изменения сохраняются с датой и используются для анализа прогресса.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = onAdd) { Icon(Icons.Default.Add, null); Text("Добавить показатель") }
+                }
+            }
+        }
+        items(metricOptions, key = { it.first }) { (key, defaultUnit) ->
+            val latest = metrics.filter { it.metricKey == key }.maxByOrNull { it.effectiveAt }
+            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(key, fontWeight = FontWeight.SemiBold)
+                        Text(latest?.let { "${it.value} ${it.unit} · ${DateTimeFormatter.ofPattern("dd.MM.yyyy").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(it.effectiveAt))}" } ?: "Не указано", color = Muted)
+                    }
+                    if (latest != null) Text("${latest.value}", color = Green, style = MaterialTheme.typography.titleLarge)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsScreen(context: Context, onBackup: () -> Unit, onRestore: () -> Unit) {
+    var distanceUnit by remember { mutableStateOf(context.getSharedPreferences("settings", Context.MODE_PRIVATE).getString("distance", "км") ?: "км") }
+    var weightUnit by remember { mutableStateOf(context.getSharedPreferences("settings", Context.MODE_PRIVATE).getString("weight", "кг") ?: "кг") }
+    var poolUnit by remember { mutableStateOf(context.getSharedPreferences("settings", Context.MODE_PRIVATE).getString("pool", "м") ?: "м") }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("Резервное копирование", fontWeight = FontWeight.Bold)
+                    Button(onClick = onBackup, modifier = Modifier.fillMaxWidth()) { Text("Создать копию ZIP") }
+                    OutlinedButton(onClick = onRestore, modifier = Modifier.fillMaxWidth()) { Text("Восстановить из ZIP") }
+                }
+            }
+        }
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("Единицы измерения", fontWeight = FontWeight.Bold)
+                    UnitRow("Дистанция", distanceUnit, listOf("км", "мили")) { distanceUnit = it; context.getSharedPreferences("settings", 0).edit().putString("distance", it).apply() }
+                    UnitRow("Вес", weightUnit, listOf("кг", "фунты")) { weightUnit = it; context.getSharedPreferences("settings", 0).edit().putString("weight", it).apply() }
+                    UnitRow("Плавание", poolUnit, listOf("м", "ярды")) { poolUnit = it; context.getSharedPreferences("settings", 0).edit().putString("pool", it).apply() }
+                }
+            }
+        }
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("О приложении", fontWeight = FontWeight.Bold)
+                    Text("My Gym 2.0-demo", color = Green)
+                    Text("Схема базы данных: 1", color = Muted)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddWorkoutDialog(onDismiss: () -> Unit, onSave: (String, Long, Int, Double, Int, Int?, String) -> Unit) {
+    var sport by remember { mutableStateOf("Велосипед") }
+    var duration by remember { mutableStateOf("45") }
+    var distance by remember { mutableStateOf("") }
+    var hr by remember { mutableStateOf("") }
+    var rpe by remember { mutableIntStateOf(5) }
+    var notes by remember { mutableStateOf("") }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Новая тренировка") }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            sports.forEach { s -> Row(verticalAlignment = Alignment.CenterVertically) { RadioButton(selected = sport == s, onClick = { sport = s }); Text(s) } }
+            OutlinedTextField(duration, { duration = it.filter(Char::isDigit) }, label = { Text("Активное время, мин") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+            OutlinedTextField(distance, { distance = it.filter { c -> c.isDigit() || c == '.' || c == ',' } }, label = { Text("Дистанция, км (если есть)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
+            OutlinedTextField(hr, { hr = it.filter(Char::isDigit) }, label = { Text("Средний пульс (если есть)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+            Text("RPE: $rpe/10")
+            Slider(value = rpe.toFloat(), onValueChange = { rpe = it.toInt() }, valueRange = 1f..10f, steps = 8)
+            OutlinedTextField(notes, { notes = it }, label = { Text("Заметка") })
+        }
+    }, confirmButton = { TextButton(onClick = {
+        onSave(sport, System.currentTimeMillis(), duration.toIntOrNull() ?: 0, distance.replace(',', '.').toDoubleOrNull() ?: 0.0, hr.toIntOrNull() ?: 0, rpe, notes)
+    }) { Text("Сохранить") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } })
+}
+
+@Composable
+private fun AddExerciseDialog(onDismiss: () -> Unit, onSave: (String, String, String) -> Unit) {
+    var name by remember { mutableStateOf("") }
+    var muscles by remember { mutableStateOf("") }
+    var technique by remember { mutableStateOf("") }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Новое упражнение") }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(name, { name = it }, label = { Text("Название") })
+            OutlinedTextField(muscles, { muscles = it }, label = { Text("Группы мышц") })
+            OutlinedTextField(technique, { technique = it }, label = { Text("Техника выполнения") }, minLines = 3)
+        }
+    }, confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { onSave(name.trim(), muscles, technique) }) { Text("Добавить") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } })
+}
+
+@Composable
+private fun AddMetricDialog(onDismiss: () -> Unit, onSave: (String, Double, String) -> Unit) {
+    var key by remember { mutableStateOf(metricOptions.first().first) }
+    var value by remember { mutableStateOf("") }
+    val unit = metricOptions.firstOrNull { it.first == key }?.second ?: ""
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Новый показатель") }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            metricOptions.forEach { (label, _) -> Row(verticalAlignment = Alignment.CenterVertically) { RadioButton(selected = key == label, onClick = { key = label }); Text(label) } }
+            OutlinedTextField(value, { value = it.filter { c -> c.isDigit() || c == '.' || c == ',' } }, label = { Text("Значение ($unit)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+        }
+    }, confirmButton = { TextButton(enabled = value.isNotBlank(), onClick = { value.replace(',', '.').toDoubleOrNull()?.let { onSave(key, it, unit) } }) { Text("Сохранить") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } })
+}
+
+@Composable
+private fun UnitRow(title: String, selected: String, options: List<String>, onSelect: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, modifier = Modifier.weight(1f))
+        options.forEach { option -> FilterChip(selected = selected == option, onClick = { onSelect(option) }, label = { Text(option) }) }
+    }
+}
+
+@Composable
+private fun DonutChart(values: List<Float>, modifier: Modifier = Modifier) {
+    val colors = listOf(Green, Color(0xFF65A6D9), Color(0xFFE7B65C), Color(0xFFB18AD8), Color(0xFF6FC2A4))
+    Canvas(modifier) {
+        val total = values.sum().takeIf { it > 0f } ?: return@Canvas
+        var angle = -90f
+        values.forEachIndexed { i, value ->
+            val sweep = value / total * 360f
+            drawArc(colors[i % colors.size], angle, sweep, false, style = Stroke(width = 22.dp.toPx(), cap = StrokeCap.Butt))
+            angle += sweep
+        }
+    }
+}
+
+@Composable
+private fun SimpleLineChart(values: List<Float>, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        if (values.size < 2) return@Canvas
         val min = values.minOrNull() ?: 0f
         val max = values.maxOrNull() ?: 1f
         val range = (max - min).takeIf { it > 0f } ?: 1f
-        val points = values.mapIndexed { i, v -> Offset(size.width * i / (values.size - 1), size.height - ((v - min) / range * (size.height - 12.dp.toPx())) - 6.dp.toPx()) }
-        for (i in 0 until points.lastIndex) drawLine(Green, points[i], points[i + 1], strokeWidth = 3.dp.toPx())
-        points.forEach { drawCircle(Green, 4.dp.toPx(), it) }
+        val pts = values.mapIndexed { i, v ->
+            androidx.compose.ui.geometry.Offset(size.width * i / (values.size - 1), size.height - ((v - min) / range * (size.height - 12.dp.toPx())) - 6.dp.toPx())
+        }
+        for (i in 0 until pts.lastIndex) drawLine(Green, pts[i], pts[i + 1], strokeWidth = 3.dp.toPx())
+        pts.forEach { drawCircle(Green, 3.dp.toPx(), it) }
     }
 }
+
 @Composable
-private fun EmptyState(title: String, subtitle: String) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 56.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("🏋️", style = MaterialTheme.typography.displayMedium); Spacer(Modifier.height(12.dp))
-        Text(title, fontWeight = FontWeight.Bold); Text(subtitle, color = Muted, style = MaterialTheme.typography.bodySmall)
-    }
+private fun RouteMap(samples: List<WorkoutSampleEntity>, modifier: Modifier = Modifier) {
+    val coords = samples.mapNotNull { s -> if (s.latitude != null && s.longitude != null) "[${s.latitude},${s.longitude}]" else null }.joinToString(",")
+    AndroidView(modifier = modifier, factory = { ctx ->
+        WebView(ctx).apply {
+            webViewClient = WebViewClient()
+            settings.javaScriptEnabled = true
+            loadDataWithBaseURL("https://openstreetmap.org", """
+                <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
+                <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+                <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+                <style>html,body,#map{height:100%;margin:0;background:#101411}</style></head><body><div id="map"></div>
+                <script>const pts=[$coords];const map=L.map('map');L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
+                const line=L.polyline(pts,{color:'#9be36d',weight:5}).addTo(map);map.fitBounds(line.getBounds(),{padding:[18,18]});</script></body></html>
+            """.trimIndent(), "text/html", "UTF-8", null)
+        }
+    })
 }
-private fun emoji(name: String) = when {
-    name.startsWith("Гравитрон") -> "💪"
-    name.startsWith("Жим") -> "🦵"
-    name.startsWith("Сгибания") -> "🏋️"
-    name.startsWith("Верхняя тяга") -> "🔩"
-    else -> "🙆"
+
+private suspend fun seedDemo(dao: WorkoutDao) {
+    val now = System.currentTimeMillis()
+    val demo = listOf(
+        WorkoutEntity(UUID.randomUUID().toString(), now - 86400000L, "Бег", durationSeconds = 36 * 60L, activeSeconds = 36 * 60L, distanceMeters = 6200.0, avgHeartRate = 148, maxHeartRate = 166, rpe = 4, source = "demo"),
+        WorkoutEntity(UUID.randomUUID().toString(), now - 2 * 86400000L, "Велосипед", durationSeconds = 62 * 60L, activeSeconds = 62 * 60L, distanceMeters = 24000.0, avgHeartRate = 142, maxHeartRate = 160, avgPower = 154, maxPower = 310, avgCadence = 86, rpe = 3, source = "demo"),
+        WorkoutEntity(UUID.randomUUID().toString(), now - 4 * 86400000L, "Силовая", durationSeconds = 55 * 60L, activeSeconds = 55 * 60L, avgHeartRate = 118, maxHeartRate = 151, rpe = 6, source = "demo"),
+        WorkoutEntity(UUID.randomUUID().toString(), now - 6 * 86400000L, "Плавание", durationSeconds = 32 * 60L, activeSeconds = 32 * 60L, distanceMeters = 1200.0, avgHeartRate = 132, maxHeartRate = 149, rpe = 3, source = "demo")
+    )
+    demo.forEach { dao.upsertWorkout(it) }
 }
-private fun hint(name: String) = when {
-    name.startsWith("Гравитрон") -> "Записывай вес противовеса: чем меньше помощь, тем сложнее."
-    name.startsWith("Жим") -> "Записывай рабочий вес на тренажёре."
-    name.startsWith("Сгибания") -> "Указывай вес одной гантели."
-    name.startsWith("Верхняя тяга") -> "Вес на верхнем блоке."
-    else -> "Разведение рук на заднюю и среднюю дельту."
-}
+
