@@ -887,7 +887,7 @@ private fun MetricChart(
             Text(title, fontWeight = FontWeight.Bold)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Мин. ${String.format(Locale.getDefault(), "%.1f", minValue)} $unit", color = AccentBlue, style = MaterialTheme.typography.labelMedium)
-                Text("Ср. ${String.format(Locale.getDefault(), "%.1f", middleValue)} $unit", color = AccentPurple, style = MaterialTheme.typography.labelMedium)
+                Text("Середина ${String.format(Locale.getDefault(), "%.1f", middleValue)} $unit", color = AccentPurple, style = MaterialTheme.typography.labelMedium)
                 Text("Макс. ${String.format(Locale.getDefault(), "%.1f", maxValue)} $unit", color = AccentRed, style = MaterialTheme.typography.labelMedium)
             }
             MetricLineChart(sorted, unit, timeLabels, Modifier.fillMaxWidth().height(176.dp))
