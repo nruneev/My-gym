@@ -440,6 +440,7 @@ private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, onMessage: (
     var sets by remember(workout.id) { mutableStateOf<List<ExerciseSetEntity>>(emptyList()) }
     var allExercises by remember { mutableStateOf<List<ExerciseEntity>>(emptyList()) }
     var showRpe by remember { mutableStateOf(false) }
+    var showAddSet by remember { mutableStateOf(false) }
     var rpe by remember { mutableIntStateOf(workout.rpe ?: 5) }
     LaunchedEffect(workout.id) {
         samples = dao.getSamples(workout.id)
@@ -491,11 +492,18 @@ private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, onMessage: (
                         val name = allExercises.firstOrNull { it.id == set.exerciseId }?.name ?: "Упражнение"
                         Text("$name · ${set.kind}: ${set.weightKg ?: "—"} кг × ${set.reps ?: "—"}")
                     }
-                    Text("Добавление подходов доступно через каталог упражнений в следующем проходе демо.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = { showAddSet = true }) { Icon(Icons.Default.Add, null); Text("Добавить подход") }
                 }
             }
         }
     }
+    if (showAddSet) AddWorkoutSetDialog(exercises = allExercises, onDismiss = { showAddSet = false }, onSave = { exerciseId, kind, weight, reps ->
+        scope.launch {
+            dao.upsertExerciseSets(listOf(ExerciseSetEntity(workoutId = workout.id, exerciseId = exerciseId, position = sets.size, kind = kind, weightKg = weight, reps = reps)))
+            sets = dao.getExerciseSets(workout.id)
+            showAddSet = false
+        }
+    })
     if (showRpe) AlertDialog(
         onDismissRequest = { showRpe = false },
         title = { Text("Оценка нагрузки (RPE)") },
@@ -507,6 +515,23 @@ private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, onMessage: (
         confirmButton = { TextButton(onClick = { scope.launch { dao.upsertWorkout(workout.copy(rpe = rpe)); showRpe = false } }) { Text("Сохранить") } },
         dismissButton = { TextButton(onClick = { showRpe = false }) { Text("Отмена") } }
     )
+}
+
+
+@Composable
+private fun AddWorkoutSetDialog(exercises: List<ExerciseEntity>, onDismiss: () -> Unit, onSave: (String, String, Double?, Int?) -> Unit) {
+    var exerciseId by remember { mutableStateOf(exercises.firstOrNull()?.id.orEmpty()) }
+    var kind by remember { mutableStateOf("Основной") }
+    var weight by remember { mutableStateOf("") }
+    var reps by remember { mutableStateOf("") }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Добавить подход") }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            exercises.forEach { ex -> Row(verticalAlignment = Alignment.CenterVertically) { RadioButton(selected = exerciseId == ex.id, onClick = { exerciseId = ex.id }); Text(ex.name) } }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { listOf("Разминка", "Основной", "Заминка").forEach { value -> FilterChip(selected = kind == value, onClick = { kind = value }, label = { Text(value) }) } }
+            OutlinedTextField(weight, { weight = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' } }, label = { Text("Вес, кг") }, singleLine = true)
+            OutlinedTextField(reps, { reps = it.filter(Char::isDigit) }, label = { Text("Повторения") }, singleLine = true)
+        }
+    }, confirmButton = { TextButton(enabled = exerciseId.isNotBlank(), onClick = { onSave(exerciseId, kind, weight.replace(',', '.').toDoubleOrNull(), reps.toIntOrNull()) }) { Text("Сохранить") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } })
 }
 
 @Composable
