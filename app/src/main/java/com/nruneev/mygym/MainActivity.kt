@@ -360,6 +360,7 @@ private fun StatisticsScreen(
                         Text("Средний пульс по видам спорта", fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(10.dp))
                         if (avgHr.isEmpty()) Text("Нет тренировок с пульсом за этот месяц", color = Muted)
+                        if (avgHr.isNotEmpty()) DonutChart(avgHr.map { it.second.toFloat() }, Modifier.size(112.dp))
                         avgHr.forEach { (sport, hr) ->
                             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(sport, modifier = Modifier.weight(1f))
