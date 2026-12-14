@@ -560,14 +560,14 @@ private fun WorkoutsScreen(workouts: List<WorkoutEntity>, filter: String, onFilt
 @Composable
 private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, onMessage: (String) -> Unit, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
-    var currentWorkout by remember(currentWorkout.id) { mutableStateOf(workout) }
+    var currentWorkout by remember(workout.id) { mutableStateOf(workout) }
     var samples by remember(currentWorkout.id) { mutableStateOf<List<WorkoutSampleEntity>>(emptyList()) }
     var sets by remember(currentWorkout.id) { mutableStateOf<List<ExerciseSetEntity>>(emptyList()) }
     var allExercises by remember { mutableStateOf<List<ExerciseEntity>>(emptyList()) }
     var showRpe by remember { mutableStateOf(false) }
     var showEdit by remember { mutableStateOf(false) }
     var showAddSet by remember { mutableStateOf(false) }
-    var rpe by remember { mutableIntStateOf(currentWorkout.rpe ?: 5) }
+    var rpe by remember(currentWorkout.id) { mutableIntStateOf(currentWorkout.rpe ?: 5) }
     LaunchedEffect(currentWorkout.id) {
         samples = dao.getSamples(currentWorkout.id)
         sets = dao.getExerciseSets(currentWorkout.id)
