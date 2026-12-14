@@ -576,9 +576,10 @@ private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, onMessage: (
     val orderedSamples = samples.sortedBy { it.timestamp }
     val altitudeValues = orderedSamples.mapNotNull { it.altitudeMeters }
     val elevationGain = altitudeValues.zipWithNext().sumOf { (before, after) -> (after - before).coerceAtLeast(0.0) }
+    val workoutDistanceMeters = currentWorkout.distanceMeters
     val averageSpeed = when {
-        currentWorkout.distanceMeters != null && currentWorkout.activeSeconds > 0 ->
-            currentWorkout.distanceMeters / currentWorkout.activeSeconds * 3.6
+        workoutDistanceMeters != null && currentWorkout.activeSeconds > 0 ->
+            workoutDistanceMeters / currentWorkout.activeSeconds * 3.6
         else -> orderedSamples.mapNotNull { it.speedMetersPerSecond }.takeIf { it.isNotEmpty() }?.average()?.times(3.6)
     }
     val durationText = String.format(
