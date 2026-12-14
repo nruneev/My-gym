@@ -868,27 +868,60 @@ private fun RouteMap(samples: List<WorkoutSampleEntity>, modifier: Modifier = Mo
             webViewClient = WebViewClient()
             val html = """
                 <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
-                <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
-                <style>html,body,#map{height:100%;width:100%;margin:0;background:#101411}#status{position:absolute;z-index:1000;top:10px;left:10px;color:#9ba99c;font:14px sans-serif}</style>
+                <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"/>
+                <style>
+                  html,body,#map{height:100%;width:100%;margin:0;background:#101411}
+                  #status{position:absolute;z-index:1000;top:10px;left:10px;right:10px;padding:8px;
+                    color:#ffffff;background:rgba(16,20,17,.88);font:14px sans-serif;border-radius:6px}
+                </style>
                 </head><body><div id="map"></div><div id="status">Загрузка карты…</div>
-                <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" onerror="document.getElementById('status').textContent='Не удалось загрузить карту. Проверь подключение к интернету.'"></script>
                 <script>
-                try {
+                function showStatus(text) {
+                    const el = document.getElementById('status');
+                    if (el) el.textContent = text;
+                }
+                function startMap() {
+                  try {
                     const pts = [$coords];
                     if (!pts.length) throw new Error('В тренировке нет GPS-координат');
-                    if (typeof L === 'undefined') throw new Error('Не удалось загрузить картографический модуль');
+                    if (typeof L === 'undefined') throw new Error('Картографический модуль не загрузился');
                     const map = L.map('map', {zoomControl:true});
-                    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-                        maxZoom:19, attribution:'© OpenStreetMap'
+                    const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                      maxZoom:19, attribution:'© OpenStreetMap'
                     }).addTo(map);
-                    const route = L.polyline(pts, {color:'#9be36d', weight:4, opacity:0.95}).addTo(map);
-                    L.circleMarker(pts[0], {radius:4,color:'#ffffff',fillColor:'#9be36d',fillOpacity:1}).addTo(map);
-                    L.circleMarker(pts[pts.length-1], {radius:4,color:'#ffffff',fillColor:'#e7b65c',fillOpacity:1}).addTo(map);
+                    const route = L.polyline(pts, {color:'#9be36d', weight:5, opacity:1}).addTo(map);
+                    L.circleMarker(pts[0], {radius:5,color:'#ffffff',fillColor:'#9be36d',fillOpacity:1}).addTo(map);
+                    L.circleMarker(pts[pts.length-1], {radius:5,color:'#ffffff',fillColor:'#e7b65c',fillOpacity:1}).addTo(map);
                     map.fitBounds(route.getBounds(), {padding:[20,20]});
-                    document.getElementById('status').remove();
-                } catch (error) {
-                    document.getElementById('status').textContent = error.message || 'Не удалось отобразить маршрут';
+                    let tileErrors = 0;
+                    tiles.on('tileerror', function() { tileErrors++; });
+                    tiles.on('load', function() {
+                      const el = document.getElementById('status');
+                      if (el) el.remove();
+                    });
+                    setTimeout(function() {
+                      if (document.getElementById('status')) {
+                        showStatus(tileErrors > 0
+                          ? 'Маршрут построен, но подложка карты недоступна. Проверь подключение к интернету.'
+                          : 'Карта загружается слишком долго. Проверь подключение к интернету.');
+                      }
+                    }, 8000);
+                  } catch (error) {
+                    showStatus(error.message || 'Не удалось отобразить маршрут');
+                  }
                 }
+                function loadLeaflet(url, fallback) {
+                  const script = document.createElement('script');
+                  script.src = url;
+                  script.onload = startMap;
+                  script.onerror = function() {
+                    if (fallback) loadLeaflet(fallback, null);
+                    else showStatus('Не удалось загрузить карту. Проверь подключение к интернету.');
+                  };
+                  document.head.appendChild(script);
+                }
+                loadLeaflet('https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js',
+                            'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js');
                 </script></body></html>
             """.trimIndent()
             loadDataWithBaseURL("https://www.openstreetmap.org/", html, "text/html", "UTF-8", null)
