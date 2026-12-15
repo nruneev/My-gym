@@ -505,11 +505,12 @@ private fun StatisticsScreen(
                     if (load <= 0L) null else sport to (load to sessions)
                 }
                 Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.padding(16.dp)) {
                         Text("Распределение нагрузки · RPE", fontWeight = FontWeight.Bold)
                         if (rpeGroups.isEmpty()) {
                             Text("Добавляй RPE к тренировкам, чтобы увидеть распределение нагрузки", color = Muted)
                         } else {
+                            Spacer(Modifier.height(22.dp))
                             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                                 DonutChart(
                                     rpeGroups.map { it.second.first.toFloat() },
@@ -538,11 +539,12 @@ private fun StatisticsScreen(
                     sport to monthWorkouts.count { it.sport == sport }
                 }.filter { it.second > 0 }
                 Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.padding(16.dp)) {
                         Text("Развитие по видам спорта", fontWeight = FontWeight.Bold)
                         if (sportSessions.isEmpty()) {
                             Text("Пока нет тренировок", color = Muted)
                         } else {
+                            Spacer(Modifier.height(22.dp))
                             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                                 DonutChart(
                                     sportSessions.map { it.second.toFloat() },
@@ -579,7 +581,7 @@ private fun WorkoutsScreen(workouts: List<WorkoutEntity>, filter: String, onFilt
         }
         val shown = workouts.filter { filter == "Все" || it.sport == filter }
         if (shown.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Пока нет тренировок", color = Muted) }
-        else LazyColumn(contentPadding = PaddingValues(start = 16.dp, top = 20.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        else LazyColumn(contentPadding = PaddingValues(start = 16.dp, top = 10.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(shown, key = { it.id }) { w ->
                 Card(Modifier.fillMaxWidth().clickable { onOpen(w.id) }, colors = CardDefaults.cardColors(containerColor = Panel)) {
                     Column(Modifier.padding(16.dp)) {
