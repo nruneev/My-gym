@@ -471,6 +471,7 @@ private fun StatisticsScreen(
                     title = "Распределение тренировок по видам спорта",
                     values = sportSessions.map { it.first to it.second.toFloat() },
                     centerValue = sportSessions.sumOf { it.second }.toString(),
+                    centerUnit = "тренировок",
                     legend = sportSessions.map { (sport, count) -> sport to "$count тренировок" }
                 )
             }
@@ -1220,7 +1221,7 @@ private fun exportStatisticsImage(context: Context, workouts: List<WorkoutEntity
         val gap = 26f
         val offset = (month.atDay(1).dayOfWeek.value + 6) % 7
         val calendarRows = (offset + month.lengthOfMonth() + 6) / 7
-        val calendarHeight = 430f + calendarRows * 126f
+        val calendarHeight = 358f + (calendarRows - 1).coerceAtLeast(0) * 126f
         val height = (190 + calendarHeight + gap + (chartHeight + gap) * 4 + 80).toInt()
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = NativeCanvas(bitmap)
@@ -1294,7 +1295,7 @@ private fun exportStatisticsImage(context: Context, workouts: List<WorkoutEntity
         val allRpe = selected.mapNotNull { it.rpe }
         val overallRpe = if (allRpe.isEmpty()) "—" else String.format(Locale.getDefault(), "%.1f", allRpe.average())
         val charts = listOf(
-            Triple("Распределение тренировок по видам спорта", countData, selected.size.toString()),
+            Triple("Распределение тренировок по видам спорта", countData, "${selected.size} тренировок"),
             Triple("Распределение времени по видам спорта", timeData, "${minutes / 60}ч ${minutes % 60}м"),
             Triple("Средний пульс по видам спорта", hrData, overallHr),
             Triple("Распределение нагрузки · RPE", rpeData, overallRpe)
@@ -1327,10 +1328,16 @@ private fun exportStatisticsImage(context: Context, workouts: List<WorkoutEntity
                 val legendStart = top + 390f
                 values.forEachIndexed { index, item ->
                     val y = legendStart + index * 32f
+                    paint.textSize = 22f
+                    paint.typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
+                    val labelWidth = paint.measureText(item.first)
+                    val valueWidth = paint.measureText(item.third)
+                    val groupWidth = 18f + 14f + labelWidth + 28f + valueWidth
+                    val groupLeft = (width - groupWidth) / 2f
                     paint.color = palette[sports.indexOf(item.first).coerceAtLeast(0)]
-                    canvas.drawCircle(82f, y - 7f, 8f, paint)
-                    drawText(item.first, 105f, y, 22f, ink)
-                    drawText(item.third, 420f, y, 22f, muted)
+                    canvas.drawCircle(groupLeft + 8f, y - 7f, 8f, paint)
+                    drawText(item.first, groupLeft + 22f, y, 22f, ink)
+                    drawText(item.third, groupLeft + 22f + labelWidth + 28f, y, 22f, muted)
                 }
             }
             top += chartHeight + gap
