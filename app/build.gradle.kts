@@ -14,6 +14,19 @@ android {
         versionCode = 3
         versionName = "1.0.0"
     }
+    signingConfigs {
+        create("release") {
+            storeFile = file(System.getenv("RIGEQY_KEYSTORE_PATH") ?: "release-keystore.jks")
+            storePassword = System.getenv("RIGEQY_KEYSTORE_PASSWORD") ?: ""
+            keyAlias = System.getenv("RIGEQY_KEY_ALIAS") ?: ""
+            keyPassword = System.getenv("RIGEQY_KEY_PASSWORD") ?: ""
+        }
+    }
+    buildTypes {
+        getByName("release") {
+            signingConfig = signingConfigs.getByName("release")
+        }
+    }
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
