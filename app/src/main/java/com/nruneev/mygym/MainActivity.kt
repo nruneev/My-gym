@@ -572,6 +572,14 @@ private fun StatisticsScreen(
 @Composable
 private fun WorkoutsScreen(workouts: List<WorkoutEntity>, filter: String, onFilter: (String) -> Unit, onOpen: (String) -> Unit, onImport: () -> Unit, onAdd: () -> Unit) {
     val units = LocalDisplayUnits.current
+    val zone = ZoneId.systemDefault()
+    val shown = workouts
+        .filter { filter == "Все" || it.sport == filter }
+        .sortedByDescending { it.startTime }
+    val monthlyGroups = shown.groupBy { workout ->
+        Instant.ofEpochMilli(workout.startTime).atZone(zone).let { YearMonth.of(it.year, it.monthValue) }
+    }.toSortedMap(compareByDescending { it })
+
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             val filters = listOf("Все") + sports
@@ -581,22 +589,64 @@ private fun WorkoutsScreen(workouts: List<WorkoutEntity>, filter: String, onFilt
             OutlinedButton(onClick = onImport, modifier = Modifier.weight(1f)) { Icon(Icons.Default.FileOpen, null); Text("Импорт FIT") }
             Button(onClick = onAdd, modifier = Modifier.weight(1f)) { Icon(Icons.Default.Add, null); Text("Вручную") }
         }
-        val shown = workouts.filter { filter == "Все" || it.sport == filter }
-        if (shown.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Пока нет тренировок", color = Muted) }
-        else LazyColumn(contentPadding = PaddingValues(start = 16.dp, top = 10.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(shown, key = { it.id }) { w ->
-                Card(Modifier.fillMaxWidth().clickable { onOpen(w.id) }, colors = CardDefaults.cardColors(containerColor = Panel)) {
-                    Column(Modifier.padding(16.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(w.sport, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                            Text(if (w.source.contains("FIT")) "FIT" else "Ручная", color = Green, style = MaterialTheme.typography.labelSmall)
+        if (shown.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Пока нет тренировок", color = Muted) }
+        } else {
+            LazyColumn(
+                contentPadding = PaddingValues(start = 16.dp, top = 10.dp, end = 16.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                monthlyGroups.forEach { (month, monthWorkouts) ->
+                    item(key = "month-${month}") {
+                        val totalDistance = monthWorkouts.sumOf { it.distanceMeters ?: 0.0 }
+                        val totalActiveSeconds = monthWorkouts.sumOf { it.activeSeconds.toLong() }
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(containerColor = Panel)
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    month.format(DateTimeFormatter.ofPattern("LLLL yyyy", Locale("ru"))).replaceFirstChar { it.titlecase(Locale("ru")) },
+                                    modifier = Modifier.weight(1f),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Column(horizontalAlignment = Alignment.End) {
+                                    if (totalDistance > 0.0) {
+                                        Text(formatDistance(totalDistance, "Велосипед", units), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    }
+                                    Text("${monthWorkouts.size} тренировок", color = Muted, style = MaterialTheme.typography.bodySmall)
+                                    val hours = totalActiveSeconds / 3600
+                                    val minutes = (totalActiveSeconds % 3600) / 60
+                                    Text("${hours} ч ${minutes} мин", color = Muted, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
                         }
-                        Text(DateTimeFormatter.ofPattern("dd.MM.yyyy · HH:mm").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(w.startTime)), color = Muted)
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 8.dp)) {
-                            Text("${w.activeSeconds / 60} мин")
-                            w.distanceMeters?.let { Text(formatDistance(it, w.sport, units)) }
-                            w.avgHeartRate?.let { Text("$it уд/мин") }
-                            w.rpe?.let { Text("RPE $it/10") }
+                    }
+                    items(monthWorkouts, key = { it.id }) { w ->
+                        Card(
+                            Modifier.fillMaxWidth().clickable { onOpen(w.id) },
+                            colors = CardDefaults.cardColors(containerColor = Panel)
+                        ) {
+                            Column(Modifier.padding(16.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(w.sport, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                    Text(if (w.source.contains("FIT")) "FIT" else "Ручная", color = Green, style = MaterialTheme.typography.labelSmall)
+                                }
+                                Text(
+                                    DateTimeFormatter.ofPattern("dd.MM.yyyy · HH:mm").withZone(zone).format(Instant.ofEpochMilli(w.startTime)),
+                                    color = Muted
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 8.dp)) {
+                                    Text("${w.activeSeconds / 60} мин")
+                                    w.distanceMeters?.let { Text(formatDistance(it, w.sport, units)) }
+                                    w.avgHeartRate?.let { Text("$it уд/мин") }
+                                    w.rpe?.let { Text("RPE $it/10") }
+                                }
+                            }
                         }
                     }
                 }
