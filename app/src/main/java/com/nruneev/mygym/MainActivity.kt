@@ -297,11 +297,16 @@ private fun MyGymApp() {
             Column(Modifier.fillMaxSize().padding(padding)) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("MY GYM", color = AccentRed, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        Text("RIGEQY", color = AccentRed, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                         Text(
                             if (selectedWorkout != null) "Тренировка" else listOf("Статистика", "Тренировки", "Упражнения", "Профиль", "Настройки")[tab],
                             style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold
                         )
+                    }
+                    if (tab == 0 && selectedWorkout == null) {
+                        IconButton(onClick = { exportStatisticsImage(context, workouts, selectedMonth) }) {
+                            Icon(Icons.Default.Share, contentDescription = "Экспорт статистики")
+                        }
                     }
                     if (tab == 2) IconButton(onClick = { showAddExercise = true }) { Icon(Icons.Default.Add, "Добавить упражнение") }
                     if (selectedWorkout != null) IconButton(onClick = { selectedWorkout = null }) { Icon(Icons.Default.ArrowBack, "Назад") }
@@ -403,17 +408,16 @@ private fun StatisticsScreen(
             IconButton(onClick = previous) { Icon(Icons.Default.ArrowBack, null) }
             Text(month.format(DateTimeFormatter.ofPattern("LLLL yyyy", Locale("ru"))).replaceFirstChar { it.uppercase() }, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center, fontWeight = FontWeight.SemiBold)
             IconButton(onClick = next) { Icon(Icons.Default.ArrowForward, null) }
-            val context = LocalContext.current
-            IconButton(onClick = { exportStatisticsImage(context, workouts, month) }) {
-                Icon(Icons.Default.Share, contentDescription = "Экспорт статистики")
-            }
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             item {
                 Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel, contentColor = Ink)) {
                     Column(Modifier.padding(16.dp)) {
-                        Text("Активность", fontWeight = FontWeight.Bold)
-                        Text("${totalMinutes / 60} ч ${totalMinutes % 60} мин за месяц · ${monthWorkouts.size} тренировок", color = Green, style = MaterialTheme.typography.headlineSmall)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Активность", modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                            Text("${monthWorkouts.size} тренировок", color = Muted, style = MaterialTheme.typography.labelMedium)
+                        }
+                        Text("${totalMinutes / 60} ч ${totalMinutes % 60} мин за месяц", color = Green, style = MaterialTheme.typography.headlineSmall)
                         Spacer(Modifier.height(12.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) { listOf("Пн","Вт","Ср","Чт","Пт","Сб","Вс").forEach { Text(it, modifier = Modifier.weight(1f), color = Muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center, style = MaterialTheme.typography.labelSmall) } }
                         val rows = calendarCells.chunked(7)
@@ -913,8 +917,7 @@ private fun SettingsScreen(
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Column(Modifier.padding(16.dp)) {
                     Text("О приложении", fontWeight = FontWeight.Bold)
-                    Text("My Gym 2.0", color = Green)
-                    Text("Схема базы данных: 1", color = Muted)
+                    Text("Rigeqy 1.0", color = Green)
                 }
             }
         }
