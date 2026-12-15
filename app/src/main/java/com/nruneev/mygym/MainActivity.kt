@@ -992,6 +992,38 @@ private fun SportLegendRow(sport: String, value: String, color: Color) {
 }
 
 @Composable
+private fun StatisticsDonutCard(
+    title: String,
+    values: List<Pair<String, Float>>,
+    centerValue: String,
+    centerUnit: String = "",
+    legend: List<Pair<String, String>>,
+    emptyMessage: String = "Пока нет данных"
+) {
+    Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(title, modifier = Modifier.fillMaxWidth(), fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(20.dp))
+            if (values.isEmpty()) {
+                Text(emptyMessage, modifier = Modifier.fillMaxWidth(), color = Muted)
+            } else {
+                Box(Modifier.size(184.dp), contentAlignment = Alignment.Center) {
+                    DonutChart(values.map { it.second }, Modifier.fillMaxSize(), values.map { sportColor(it.first) })
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(centerValue, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        if (centerUnit.isNotBlank()) Text(centerUnit, color = Muted, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    legend.forEach { (sport, value) -> SportLegendRow(sport, value, sportColor(sport)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun DonutChart(
     values: List<Float>,
     modifier: Modifier = Modifier,
@@ -999,14 +1031,16 @@ private fun DonutChart(
 ) {
     Canvas(modifier) {
         val total = values.sum().takeIf { it > 0f } ?: return@Canvas
+        val stroke = 22.dp.toPx()
+        val diameter = size.minDimension - stroke
+        val topLeft = androidx.compose.ui.geometry.Offset((size.width - diameter) / 2f, (size.height - diameter) / 2f)
+        val arcSize = androidx.compose.ui.geometry.Size(diameter, diameter)
         var angle = -90f
         values.forEachIndexed { i, value ->
             val sweep = value / total * 360f
-            val color = when {
-                colors.isNotEmpty() -> colors[i % colors.size]
-                else -> listOf(AccentBlue, Green, AccentYellow, AccentPurple)[i % 4]
-            }
-            drawArc(color, angle, sweep, false, style = Stroke(width = 22.dp.toPx(), cap = StrokeCap.Butt))
+            val color = if (colors.isNotEmpty()) colors[i % colors.size]
+                else listOf(AccentBlue, Green, AccentYellow, AccentPurple)[i % 4]
+            drawArc(color, angle, sweep, false, topLeft, arcSize, style = Stroke(width = stroke, cap = StrokeCap.Butt))
             angle += sweep
         }
     }
