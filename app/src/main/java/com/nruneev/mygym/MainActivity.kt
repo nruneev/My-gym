@@ -1308,11 +1308,12 @@ private fun exportStatisticsImage(context: Context, workouts: List<WorkoutEntity
             if (values.isEmpty()) drawText("Нет данных за этот месяц", 72f, top + 140f, 26f, muted)
             else {
                 val total = values.sumOf { it.second }.toFloat().coerceAtLeast(1f)
-                val bounds = RectF(86f, top + 104f, 354f, top + 372f)
+                // Keep the donut fully inside its card; legend occupies the right side.
+                val bounds = RectF(92f, top + 104f, 292f, top + 304f)
                 var angle = -90f
                 values.forEach { (sport, value) ->
                     val sweep = value.toFloat() / total * 360f
-                    paint.color = palette[sports.indexOf(sport).coerceAtLeast(0)]; paint.style = Paint.Style.STROKE; paint.strokeWidth = 34f
+                    paint.color = palette[sports.indexOf(sport).coerceAtLeast(0)]; paint.style = Paint.Style.STROKE; paint.strokeWidth = 30f
                     canvas.drawArc(bounds, angle, sweep, false, paint); angle += sweep
                 }
                 paint.style = Paint.Style.FILL
