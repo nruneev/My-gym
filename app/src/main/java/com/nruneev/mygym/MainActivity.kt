@@ -235,9 +235,9 @@ private fun MyGymApp() {
     }
     MaterialTheme(
         colorScheme = lightColorScheme(
-            background = Bg, surface = Panel, primary = AccentBlue, onPrimary = Color(0xFF183047),
+            background = Bg, surface = Panel, primary = AccentBlue, onPrimary = Color.White,
             onBackground = Ink, onSurface = Ink, secondary = AccentPurple,
-            tertiary = AccentBlue, error = AccentRed
+            tertiary = AccentBlue, error = AccentRed, outline = AccentBlue
         ),
         typography = gymTypography
     ) {
@@ -411,7 +411,7 @@ private fun StatisticsScreen(
                             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                                 DonutChart(
                                     sportsDuration.map { it.second.toFloat() },
-                                    Modifier.size(132.dp),
+                                    Modifier.size(164.dp),
                                     colors = sportsDuration.map { sportColor(it.first) }
                                 )
                             }
@@ -443,7 +443,7 @@ private fun StatisticsScreen(
                             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                                 DonutChart(
                                     avgHr.map { it.second.toFloat() },
-                                    Modifier.size(132.dp),
+                                    Modifier.size(164.dp),
                                     colors = avgHr.map { sportColor(it.first) }
                                 )
                             }
@@ -465,12 +465,11 @@ private fun StatisticsScreen(
                 }
             }
             item {
-                val rpeGroups = listOf(
-                    "Легко · 1–3" to monthWorkouts.count { it.rpe in 1..3 },
-                    "Умеренно · 4–6" to monthWorkouts.count { it.rpe in 4..6 },
-                    "Тяжело · 7–8" to monthWorkouts.count { it.rpe in 7..8 },
-                    "Максимум · 9–10" to monthWorkouts.count { it.rpe in 9..10 }
-                ).filter { it.second > 0 }
+                val rpeGroups = sports.mapNotNull { sport ->
+                    val sessions = monthWorkouts.filter { it.sport == sport && it.rpe != null }
+                    val load = sessions.sumOf { (it.activeSeconds / 60L) * (it.rpe ?: 0) }
+                    if (load <= 0L) null else sport to (load to sessions)
+                }
                 Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Распределение нагрузки · RPE", fontWeight = FontWeight.Bold)
@@ -478,12 +477,22 @@ private fun StatisticsScreen(
                             Text("Добавляй RPE к тренировкам, чтобы увидеть распределение нагрузки", color = Muted)
                         } else {
                             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                DonutChart(rpeGroups.map { it.second.toFloat() }, Modifier.size(132.dp))
+                                DonutChart(
+                                    rpeGroups.map { it.second.first.toFloat() },
+                                    Modifier.size(164.dp),
+                                    colors = rpeGroups.map { sportColor(it.first) }
+                                )
                             }
                             Spacer(Modifier.height(10.dp))
                             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                                rpeGroups.forEachIndexed { index, item ->
-                                    SportLegendRow(item.first, "${item.second} тр.", listOf(AccentBlue, Green, AccentYellow, AccentPurple)[index])
+                                rpeGroups.forEach { (sport, data) ->
+                                    val sessions = data.second
+                                    val averageRpe = sessions.mapNotNull { it.rpe }.average()
+                                    SportLegendRow(
+                                        sport,
+                                        "${data.first} ед. · RPE ${String.format(Locale.getDefault(), "%.1f", averageRpe)} · ${sessions.size} тр.",
+                                        sportColor(sport)
+                                    )
                                 }
                             }
                         }
@@ -503,7 +512,7 @@ private fun StatisticsScreen(
                             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                                 DonutChart(
                                     sportSessions.map { it.second.toFloat() },
-                                    Modifier.size(132.dp),
+                                    Modifier.size(164.dp),
                                     colors = sportSessions.map { sportColor(it.first) }
                                 )
                             }
@@ -525,11 +534,11 @@ private fun StatisticsScreen(
 @Composable
 private fun WorkoutsScreen(workouts: List<WorkoutEntity>, filter: String, onFilter: (String) -> Unit, onOpen: (String) -> Unit, onImport: () -> Unit, onAdd: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             val filters = listOf("Все") + sports
             filters.forEach { f -> FilterChip(selected = filter == f, onClick = { onFilter(f) }, label = { Text(f) }) }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(top = 2.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(top = 0.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = onImport, modifier = Modifier.weight(1f)) { Icon(Icons.Default.FileOpen, null); Text("Импорт FIT") }
             Button(onClick = onAdd, modifier = Modifier.weight(1f)) { Icon(Icons.Default.Add, null); Text("Вручную") }
         }
