@@ -1255,7 +1255,7 @@ private fun exportStatisticsImage(context: Context, workouts: List<WorkoutEntity
         val cardRight = width - 36f
         val cardHeight = 330f
         val gap = 26f
-        val calendarHeight = 430f
+        val calendarHeight = 820f
         val height = (190 + calendarHeight + gap + (cardHeight + gap) * 4 + 80).toInt()
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = NativeCanvas(bitmap)
@@ -1283,7 +1283,7 @@ private fun exportStatisticsImage(context: Context, workouts: List<WorkoutEntity
         val calendarTop = 190f
         drawCard(calendarTop, calendarTop + calendarHeight)
         drawText("Активность", 72f, 252f, 34f, ink, true)
-        drawText(minutes / 60 .toString() + " ч " + (minutes % 60).toString() + " мин за месяц", 72f, 316f, 42f, android.graphics.Color.rgb(114,184,138), true)
+        drawText((minutes / 60).toString() + " ч " + (minutes % 60).toString() + " мин за месяц", 72f, 316f, 42f, android.graphics.Color.rgb(114,184,138), true)
         val cell = 122f; val cellGap = 8f; val gridY = 374f
         listOf("Пн","Вт","Ср","Чт","Пт","Сб","Вс").forEachIndexed { index, label -> drawText(label, 72f + index * (cell + cellGap), gridY, 22f, muted) }
         val offset = (month.atDay(1).dayOfWeek.value + 6) % 7
