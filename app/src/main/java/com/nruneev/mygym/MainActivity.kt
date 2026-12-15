@@ -1216,10 +1216,12 @@ private fun exportStatisticsImage(context: Context, workouts: List<WorkoutEntity
         val margin = 56f
         val cardLeft = 36f
         val cardRight = width - 36f
-        val cardHeight = 330f
+        val chartHeight = 570f
         val gap = 26f
-        val calendarHeight = 820f
-        val height = (190 + calendarHeight + gap + (cardHeight + gap) * 4 + 80).toInt()
+        val offset = (month.atDay(1).dayOfWeek.value + 6) % 7
+        val calendarRows = (offset + month.lengthOfMonth() + 6) / 7
+        val calendarHeight = 430f + calendarRows * 126f
+        val height = (190 + calendarHeight + gap + (chartHeight + gap) * 4 + 80).toInt()
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = NativeCanvas(bitmap)
         canvas.drawColor(android.graphics.Color.rgb(240, 242, 237))
@@ -1229,72 +1231,125 @@ private fun exportStatisticsImage(context: Context, workouts: List<WorkoutEntity
         val panel = android.graphics.Color.rgb(250, 251, 248)
         val palette = intArrayOf(android.graphics.Color.rgb(128,190,255), android.graphics.Color.rgb(114,184,138), android.graphics.Color.rgb(232,201,109), android.graphics.Color.rgb(146,118,168), android.graphics.Color.rgb(228,154,157))
         fun drawText(value: String, x: Float, y: Float, size: Float, color: Int = ink, bold: Boolean = false) {
-            paint.color = color; paint.textSize = size
+            paint.color = color
+            paint.textSize = size
             paint.typeface = android.graphics.Typeface.create("sans-serif", if (bold) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
             paint.style = Paint.Style.FILL
             canvas.drawText(value, x, y, paint)
         }
         fun drawCard(top: Float, bottom: Float) {
-            paint.color = panel; paint.style = Paint.Style.FILL
+            paint.color = panel
+            paint.style = Paint.Style.FILL
             canvas.drawRoundRect(RectF(cardLeft, top, cardRight, bottom), 28f, 28f, paint)
         }
         val title = month.format(DateTimeFormatter.ofPattern("LLLL yyyy", Locale("ru"))).replaceFirstChar { it.uppercase(Locale("ru")) }
-        drawText("MY GYM  ·  СТАТИСТИКА", margin, 72f, 30f, android.graphics.Color.rgb(114,184,138), true)
+        drawText("RIGEQY  ·  СТАТИСТИКА", margin, 72f, 30f, android.graphics.Color.rgb(228,93,98), true)
         drawText(title, margin, 145f, 54f, ink, true)
-        val activeByDay = workouts.filter { it.activeSeconds > 0 }.groupBy { Instant.ofEpochMilli(it.startTime).atZone(zone).toLocalDate() }.mapValues { entry -> entry.value.sumOf { it.activeSeconds } }
+        val activeByDay = workouts.filter { it.activeSeconds > 0 }.groupBy { Instant.ofEpochMilli(it.startTime).atZone(zone).toLocalDate() }.mapValues { it.value.sumOf { w -> w.activeSeconds } }
         val minutes = selected.sumOf { it.activeSeconds } / 60
         val calendarTop = 190f
         drawCard(calendarTop, calendarTop + calendarHeight)
         drawText("Активность", 72f, 252f, 34f, ink, true)
-        drawText((minutes / 60).toString() + " ч " + (minutes % 60).toString() + " мин · " + selected.size + " тренировок", 72f, 316f, 37f, android.graphics.Color.rgb(114,184,138), true)
-        val cell = 122f; val cellGap = 8f; val gridY = 374f
+        drawText(selected.size.toString() + " тренировок", 780f, 252f, 25f, muted, true)
+        drawText((minutes / 60).toString() + " ч " + (minutes % 60).toString() + " мин за месяц", 72f, 316f, 37f, android.graphics.Color.rgb(114,184,138), true)
+        val cell = 122f
+        val cellGap = 8f
+        val gridY = 374f
         listOf("Пн","Вт","Ср","Чт","Пт","Сб","Вс").forEachIndexed { index, label -> drawText(label, 72f + index * (cell + cellGap), gridY, 22f, muted) }
-        val offset = (month.atDay(1).dayOfWeek.value + 6) % 7
         val maxSeconds = (1..month.lengthOfMonth()).map { activeByDay[month.atDay(it)] ?: 0L }.maxOrNull()?.coerceAtLeast(1L) ?: 1L
         for (day in 1..month.lengthOfMonth()) {
-            val index = offset + day - 1; val x = 72f + (index % 7) * (cell + cellGap); val y = gridY + 28f + (index / 7) * 126f
+            val index = offset + day - 1
+            val x = 72f + (index % 7) * (cell + cellGap)
+            val y = gridY + 28f + (index / 7) * 126f
             val seconds = activeByDay[month.atDay(day)] ?: 0L
             val level = if (seconds == 0L) 0 else (1 + (seconds.toDouble() / maxSeconds * 3).toInt()).coerceIn(1,4)
             val shades = intArrayOf(android.graphics.Color.rgb(232,233,226), android.graphics.Color.rgb(211,232,248), android.graphics.Color.rgb(169,211,242), android.graphics.Color.rgb(125,181,225), android.graphics.Color.rgb(70,145,205))
-            paint.color = shades[level]; canvas.drawRoundRect(RectF(x,y,x+cell,y+cell),12f,12f,paint)
+            paint.color = shades[level]
+            canvas.drawRoundRect(RectF(x,y,x+cell,y+cell),12f,12f,paint)
             drawText(day.toString(), x + 49f, y + 74f, 27f, if (level >= 3) android.graphics.Color.WHITE else ink, true)
         }
-        val timeBySport = sports.map { sport -> sport to selected.filter { it.sport == sport }.sumOf { it.activeSeconds.toLong() } }.filter { it.second > 0L }
-        val heartRate = sports.mapNotNull { sport -> val list = selected.filter { it.sport == sport && it.avgHeartRate != null && it.activeSeconds > 0 }; if (list.isEmpty()) null else sport to (list.sumOf { it.avgHeartRate!!.toLong() * it.activeSeconds } / list.sumOf { it.activeSeconds }) }
-        val rpe = sports.mapNotNull { sport -> val list = selected.filter { it.sport == sport && it.rpe != null }; val load = list.sumOf { (it.activeSeconds / 60L) * (it.rpe ?: 0) }; if (load <= 0L) null else sport to load }
-        val counts = sports.map { sport -> sport to selected.count { it.sport == sport }.toLong() }.filter { it.second > 0L }
-        val charts = listOf(Triple("Распределение времени по видам спорта", timeBySport.map { it.first to it.second }, "time"), Triple("Средний пульс по видам спорта", heartRate, "hr"), Triple("Распределение нагрузки · RPE", rpe, "rpe"), Triple("Распределение тренировок по видам спорта", counts, "count"))
+        val countData = sports.mapNotNull { sport -> val count = selected.count { it.sport == sport }; if (count == 0) null else Triple(sport, count.toFloat(), "$count тренировок") }
+        val timeData = sports.mapNotNull { sport ->
+            val sessions = selected.filter { it.sport == sport && it.activeSeconds > 0 }
+            val seconds = sessions.sumOf { it.activeSeconds.toLong() }
+            if (sessions.isEmpty()) null else Triple(sport, seconds.toFloat(), "${seconds / 3600} ч ${seconds % 3600 / 60} мин | ${sessions.size} тренировок")
+        }
+        val hrSessions = selected.filter { it.avgHeartRate != null && it.activeSeconds > 0 }
+        val hrData = sports.mapNotNull { sport ->
+            val sessions = hrSessions.filter { it.sport == sport }
+            if (sessions.isEmpty()) null else {
+                val average = sessions.sumOf { it.avgHeartRate!!.toLong() * it.activeSeconds } / sessions.sumOf { it.activeSeconds }
+                Triple(sport, average.toFloat(), "$average уд/мин | ${sessions.size} тренировок")
+            }
+        }
+        val rpeData = sports.mapNotNull { sport ->
+            val sessions = selected.filter { it.sport == sport && it.rpe != null }
+            if (sessions.isEmpty()) null else {
+                val average = sessions.mapNotNull { it.rpe }.average()
+                Triple(sport, average.toFloat(), String.format(Locale.getDefault(), "%.1f | %d тренировок", average, sessions.size))
+            }
+        }
+        val overallHr = if (hrSessions.isEmpty()) "—" else
+            (hrSessions.sumOf { it.avgHeartRate!!.toLong() * it.activeSeconds } / hrSessions.sumOf { it.activeSeconds }).toString()
+        val allRpe = selected.mapNotNull { it.rpe }
+        val overallRpe = if (allRpe.isEmpty()) "—" else String.format(Locale.getDefault(), "%.1f", allRpe.average())
+        val charts = listOf(
+            Triple("Распределение тренировок по видам спорта", countData, selected.size.toString()),
+            Triple("Распределение времени по видам спорта", timeData, "${minutes / 60}ч ${minutes % 60}м"),
+            Triple("Средний пульс по видам спорта", hrData, overallHr),
+            Triple("Распределение нагрузки · RPE", rpeData, overallRpe)
+        )
         var top = calendarTop + calendarHeight + gap
-        charts.forEach { (chartTitle, values, kind) ->
-            drawCard(top, top + cardHeight)
-            drawText(chartTitle, 72f, top + 58f, 30f, ink, true)
-            if (values.isEmpty()) drawText("Нет данных за этот месяц", 72f, top + 140f, 26f, muted)
-            else {
-                val total = values.sumOf { it.second }.toFloat().coerceAtLeast(1f)
-                // Keep the donut fully inside its card; legend occupies the right side.
-                val bounds = RectF(92f, top + 104f, 292f, top + 304f)
+        charts.forEach { (chartTitle, values, center) ->
+            drawCard(top, top + chartHeight)
+            drawText(chartTitle, 72f, top + 54f, 30f, ink, true)
+            if (values.isEmpty()) {
+                drawText("Нет данных за этот месяц", 72f, top + 130f, 26f, muted)
+            } else {
+                val total = values.sumOf { it.second.toDouble() }.toFloat().coerceAtLeast(0.001f)
+                val bounds = RectF(420f, top + 92f, 660f, top + 332f)
                 var angle = -90f
-                values.forEach { (sport, value) ->
-                    val sweep = value.toFloat() / total * 360f
-                    paint.color = palette[sports.indexOf(sport).coerceAtLeast(0)]; paint.style = Paint.Style.STROKE; paint.strokeWidth = 30f
-                    canvas.drawArc(bounds, angle, sweep, false, paint); angle += sweep
+                values.forEach { item ->
+                    val sweep = item.second / total * 360f
+                    paint.color = palette[sports.indexOf(item.first).coerceAtLeast(0)]
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = 32f
+                    canvas.drawArc(bounds, angle, sweep, false, paint)
+                    angle += sweep
                 }
                 paint.style = Paint.Style.FILL
-                values.forEachIndexed { index, pair ->
-                    val y = top + 126f + index * 43f
-                    paint.color = palette[sports.indexOf(pair.first).coerceAtLeast(0)]; canvas.drawCircle(430f, y - 8f, 9f, paint)
-                    drawText(pair.first, 455f, y, 24f, ink)
-                    val label = when (kind) { "time" -> (pair.second / 3600).toString() + "ч " + (pair.second % 3600 / 60) + "м"; "hr" -> pair.second.toString() + " уд/мин"; "rpe" -> pair.second.toString() + " ед."; else -> pair.second.toString() + " тр." }
-                    drawText(label, 760f, y, 23f, muted)
+                paint.color = ink
+                paint.textAlign = Paint.Align.CENTER
+                paint.textSize = 34f
+                paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
+                canvas.drawText(center, 540f, top + 220f, paint)
+                paint.textAlign = Paint.Align.LEFT
+                val legendStart = top + 390f
+                values.forEachIndexed { index, item ->
+                    val y = legendStart + index * 32f
+                    paint.color = palette[sports.indexOf(item.first).coerceAtLeast(0)]
+                    canvas.drawCircle(82f, y - 7f, 8f, paint)
+                    drawText(item.first, 105f, y, 22f, ink)
+                    drawText(item.third, 420f, y, 22f, muted)
                 }
             }
-            top += cardHeight + gap
+            top += chartHeight + gap
         }
-        val values = android.content.ContentValues().apply { put(MediaStore.Images.Media.DISPLAY_NAME, "MyGym-statistics-" + month + ".png"); put(MediaStore.Images.Media.MIME_TYPE, "image/png"); put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/My Gym") }
-        val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: error("Не удалось сохранить изображение")
-        context.contentResolver.openOutputStream(uri)?.use { stream -> if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) error("Ошибка записи PNG") }
+        val content = android.content.ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, "Rigeqy-statistics-$month.png")
+            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Rigeqy")
+        }
+        val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, content) ?: error("Не удалось сохранить изображение")
+        context.contentResolver.openOutputStream(uri)?.use { stream ->
+            if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) error("Ошибка записи PNG")
+        }
         bitmap.recycle()
-        val shareIntent = Intent(Intent.ACTION_SEND).apply { type = "image/png"; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "image/png"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
         context.startActivity(Intent.createChooser(shareIntent, "Поделиться статистикой"))
     } catch (error: Exception) {
         android.widget.Toast.makeText(context, "Не удалось экспортировать статистику: " + (error.message ?: "ошибка"), android.widget.Toast.LENGTH_LONG).show()
