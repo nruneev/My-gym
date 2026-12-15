@@ -676,13 +676,14 @@ private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, onMessage: (
         }
         val heartRatePoints = orderedSamples.mapNotNull { s -> s.heartRate?.toFloat()?.let { s.timestamp to it } }
         val powerPoints = orderedSamples.mapNotNull { s -> s.power?.toFloat()?.let { s.timestamp to it } }
-        val speedPoints = orderedSamples.mapNotNull { s -> s.speedMetersPerSecond?.times(3.6)?.toFloat()?.let { s.timestamp to it } }
+        val speedFactor = if (currentWorkout.sport == "Плавание") (if (units.pool == "ярды") 1.0936133 else 1.0) else if (units.distance == "мили") KM_TO_MILES else 1.0
+        val speedPoints = orderedSamples.mapNotNull { s -> s.speedMetersPerSecond?.times(3.6 * speedFactor)?.toFloat()?.let { s.timestamp to it } }
         val cadencePoints = orderedSamples.mapNotNull { s -> s.cadence?.toFloat()?.let { s.timestamp to it } }
         val altitudePoints = orderedSamples.mapNotNull { s -> s.altitudeMeters?.toFloat()?.let { s.timestamp to it } }
 
         if (heartRatePoints.size > 1) item { MetricChart("Пульс", "уд/мин", heartRatePoints) }
         if (powerPoints.size > 1) item { MetricChart("Мощность", "Вт", powerPoints) }
-        if (speedPoints.size > 1) item { MetricChart("Скорость", "км/ч", speedPoints) }
+        if (speedPoints.size > 1) item { MetricChart("Скорость", if (currentWorkout.sport == "Плавание") "${units.pool}/ч" else if (units.distance == "мили") "миль/ч" else "км/ч", speedPoints) }
         if (cadencePoints.size > 1) item { MetricChart("Каденс", "об/мин", cadencePoints) }
         if (altitudePoints.size > 1) item { MetricChart("Высота", "м", altitudePoints) }
         if (currentWorkout.sport == "Силовая") item {
