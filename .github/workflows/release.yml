@@ -1,6 +1,8 @@
 name: Rigeqy signed release
 on:
   push:
+    branches:
+      - "release/rigeqy-first-release"
     tags:
       - "v*"
 permissions:
@@ -31,10 +33,19 @@ jobs:
           RIGEQY_KEYSTORE_PASSWORD: ${{ secrets.RIGEQY_KEYSTORE_PASSWORD }}
           RIGEQY_KEY_ALIAS: ${{ secrets.RIGEQY_KEY_ALIAS }}
           RIGEQY_KEY_PASSWORD: ${{ secrets.RIGEQY_KEY_PASSWORD }}
-        run: gradle assembleRelease
+        run: |
+          gradle assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk Rigeqy.apk
+      - name: Upload signed APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Rigeqy-signed-apk
+          path: Rigeqy.apk
+          if-no-files-found: error
       - name: Publish direct APK download
+        if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: app/build/outputs/apk/release/app-release.apk
+          files: Rigeqy.apk
           name: Rigeqy ${{ github.ref_name }}
-          body: "Signed Rigeqy Android release. Download the APK from the assets below."
+          body: "Signed Rigeqy Android release. Download Rigeqy.apk from the assets below."
