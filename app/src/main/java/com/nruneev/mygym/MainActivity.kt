@@ -449,7 +449,7 @@ private fun StatisticsScreen(
                                     colors = sportsDuration.map { sportColor(it.first) }
                                 )
                             }
-                            Spacer(Modifier.height(10.dp))
+                            Spacer(Modifier.height(22.dp))
                             Column(
                                 Modifier.fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(9.dp)
@@ -481,7 +481,7 @@ private fun StatisticsScreen(
                                     colors = avgHr.map { sportColor(it.first) }
                                 )
                             }
-                            Spacer(Modifier.height(10.dp))
+                            Spacer(Modifier.height(22.dp))
                             Column(
                                 Modifier.fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(9.dp)
@@ -518,7 +518,7 @@ private fun StatisticsScreen(
                                     colors = rpeGroups.map { sportColor(it.first) }
                                 )
                             }
-                            Spacer(Modifier.height(10.dp))
+                            Spacer(Modifier.height(22.dp))
                             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                                 rpeGroups.forEach { (sport, data) ->
                                     val sessions = data.second
@@ -552,7 +552,7 @@ private fun StatisticsScreen(
                                     colors = sportSessions.map { sportColor(it.first) }
                                 )
                             }
-                            Spacer(Modifier.height(10.dp))
+                            Spacer(Modifier.height(22.dp))
                             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                                 sportSessions.forEach { (sport, count) ->
                                     SportLegendRow(sport, "${count} тр.", sportColor(sport))
