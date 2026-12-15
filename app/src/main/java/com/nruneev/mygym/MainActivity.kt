@@ -398,11 +398,25 @@ private fun StatisticsScreen(
     val firstOffset = (month.atDay(1).dayOfWeek.value + 6) % 7
     val calendarCells = (0 until firstOffset).map { 0 } + (1..dayCount).toList()
     val totalMinutes = monthWorkouts.sumOf { it.activeSeconds } / 60
-    val sportsDuration = sports.map { s -> s to monthWorkouts.filter { it.sport == s }.sumOf { it.activeSeconds } }.filter { it.second > 0 }
-    val avgHr = sports.mapNotNull { s ->
-        val ws = monthWorkouts.filter { it.sport == s && it.avgHeartRate != null && it.activeSeconds > 0 }
-        if (ws.isEmpty()) null else s to (ws.sumOf { it.avgHeartRate!!.toLong() * it.activeSeconds } / ws.sumOf { it.activeSeconds }).toInt()
+    val sportsDuration = sports.map { sport ->
+        val sessions = monthWorkouts.filter { it.sport == sport && it.activeSeconds > 0 }
+        sport to (sessions.sumOf { it.activeSeconds } to sessions.size)
+    }.filter { it.second.first > 0 }
+    val avgHr = sports.mapNotNull { sport ->
+        val sessions = monthWorkouts.filter { it.sport == sport && it.avgHeartRate != null && it.activeSeconds > 0 }
+        if (sessions.isEmpty()) null else sport to (
+            (sessions.sumOf { it.avgHeartRate!!.toLong() * it.activeSeconds } / sessions.sumOf { it.activeSeconds }).toInt() to sessions.size
+        )
     }
+    val rpeGroups = sports.mapNotNull { sport ->
+        val sessions = monthWorkouts.filter { it.sport == sport && it.rpe != null }
+        if (sessions.isEmpty()) null else sport to (sessions.mapNotNull { it.rpe }.average() to sessions.size)
+    }
+    val sportSessions = sports.map { sport -> sport to monthWorkouts.count { it.sport == sport } }.filter { it.second > 0 }
+    val hrSessions = monthWorkouts.filter { it.avgHeartRate != null && it.activeSeconds > 0 }
+    val overallHr = if (hrSessions.isEmpty()) null else
+        (hrSessions.sumOf { it.avgHeartRate!!.toLong() * it.activeSeconds } / hrSessions.sumOf { it.activeSeconds }).toInt()
+    val overallRpe = monthWorkouts.mapNotNull { it.rpe }.takeIf { it.isNotEmpty() }?.average()
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = previous) { Icon(Icons.Default.ArrowBack, null) }
@@ -453,132 +467,44 @@ private fun StatisticsScreen(
                 }
             }
             item {
-                Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text("Распределение времени по видам спорта", fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(22.dp))
-                        if (sportsDuration.isEmpty()) {
-                            Text("Пока нет данных", color = Muted)
-                        } else {
-                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                DonutChart(
-                                    sportsDuration.map { it.second.toFloat() },
-                                    Modifier.size(164.dp),
-                                    colors = sportsDuration.map { sportColor(it.first) }
-                                )
-                            }
-                            Spacer(Modifier.height(22.dp))
-                            Column(
-                                Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(9.dp)
-                            ) {
-                                sportsDuration.forEach { (sport, seconds) ->
-                                    SportLegendRow(
-                                        sport = sport,
-                                        value = "${seconds / 3600}ч ${seconds % 3600 / 60}м",
-                                        color = sportColor(sport)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+                StatisticsDonutCard(
+                    title = "Распределение тренировок по видам спорта",
+                    values = sportSessions.map { it.first to it.second.toFloat() },
+                    centerValue = sportSessions.sumOf { it.second }.toString(),
+                    legend = sportSessions.map { (sport, count) -> sport to "$count тренировок" }
+                )
             }
             item {
-                Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text("Средний пульс по видам спорта", fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(22.dp))
-                        if (avgHr.isEmpty()) {
-                            Text("Нет тренировок с пульсом за этот месяц", color = Muted)
-                        } else {
-                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                DonutChart(
-                                    avgHr.map { it.second.toFloat() },
-                                    Modifier.size(164.dp),
-                                    colors = avgHr.map { sportColor(it.first) }
-                                )
-                            }
-                            Spacer(Modifier.height(22.dp))
-                            Column(
-                                Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(9.dp)
-                            ) {
-                                avgHr.forEach { (sport, hr) ->
-                                    SportLegendRow(
-                                        sport = sport,
-                                        value = "$hr уд/мин · ${monthWorkouts.count { it.sport == sport && it.avgHeartRate != null }} тр.",
-                                        color = sportColor(sport)
-                                    )
-                                }
-                            }
-                        }
+                StatisticsDonutCard(
+                    title = "Распределение времени по видам спорта",
+                    values = sportsDuration.map { it.first to it.second.first.toFloat() },
+                    centerValue = "${totalMinutes / 60}ч ${totalMinutes % 60}м",
+                    legend = sportsDuration.map { (sport, data) ->
+                        sport to "${data.first / 3600} ч ${data.first % 3600 / 60} мин | ${data.second} тренировок"
                     }
-                }
+                )
             }
             item {
-                val rpeGroups = sports.mapNotNull { sport ->
-                    val sessions = monthWorkouts.filter { it.sport == sport && it.rpe != null }
-                    val load = sessions.sumOf { (it.activeSeconds / 60L) * (it.rpe ?: 0) }
-                    if (load <= 0L) null else sport to (load to sessions)
-                }
-                Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text("Распределение нагрузки · RPE", fontWeight = FontWeight.Bold)
-                        if (rpeGroups.isEmpty()) {
-                            Text("Добавляй RPE к тренировкам, чтобы увидеть распределение нагрузки", color = Muted)
-                        } else {
-                            Spacer(Modifier.height(22.dp))
-                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                DonutChart(
-                                    rpeGroups.map { it.second.first.toFloat() },
-                                    Modifier.size(164.dp),
-                                    colors = rpeGroups.map { sportColor(it.first) }
-                                )
-                            }
-                            Spacer(Modifier.height(22.dp))
-                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                                rpeGroups.forEach { (sport, data) ->
-                                    val sessions = data.second
-                                    val averageRpe = sessions.mapNotNull { it.rpe }.average()
-                                    SportLegendRow(
-                                        sport,
-                                        "${data.first} ед. · RPE ${String.format(Locale.getDefault(), "%.1f", averageRpe)} · ${sessions.size} тр.",
-                                        sportColor(sport)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+                StatisticsDonutCard(
+                    title = "Средний пульс по видам спорта",
+                    values = avgHr.map { it.first to it.second.first.toFloat() },
+                    centerValue = overallHr?.toString() ?: "—",
+                    centerUnit = "уд/мин",
+                    legend = avgHr.map { (sport, data) -> sport to "${data.first} уд/мин | ${data.second} тренировок" },
+                    emptyMessage = "Нет тренировок с пульсом за этот месяц"
+                )
             }
             item {
-                val sportSessions = sports.map { sport ->
-                    sport to monthWorkouts.count { it.sport == sport }
-                }.filter { it.second > 0 }
-                Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text("Распределение тренировок по видам спорта", fontWeight = FontWeight.Bold)
-                        if (sportSessions.isEmpty()) {
-                            Text("Пока нет тренировок", color = Muted)
-                        } else {
-                            Spacer(Modifier.height(22.dp))
-                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                DonutChart(
-                                    sportSessions.map { it.second.toFloat() },
-                                    Modifier.size(164.dp),
-                                    colors = sportSessions.map { sportColor(it.first) }
-                                )
-                            }
-                            Spacer(Modifier.height(22.dp))
-                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                                sportSessions.forEach { (sport, count) ->
-                                    SportLegendRow(sport, "${count} тр.", sportColor(sport))
-                                }
-                            }
-                        }
-                    }
-                }
+                StatisticsDonutCard(
+                    title = "Распределение нагрузки · RPE",
+                    values = rpeGroups.map { it.first to it.second.first.toFloat() },
+                    centerValue = overallRpe?.let { String.format(Locale.getDefault(), "%.1f", it) } ?: "—",
+                    centerUnit = "средний RPE",
+                    legend = rpeGroups.map { (sport, data) ->
+                        sport to "${String.format(Locale.getDefault(), "%.1f", data.first)} | ${data.second} тренировок"
+                    },
+                    emptyMessage = "Добавляй RPE к тренировкам, чтобы увидеть распределение"
+                )
             }
          }
     }
