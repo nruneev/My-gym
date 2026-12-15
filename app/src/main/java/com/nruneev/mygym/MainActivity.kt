@@ -711,7 +711,13 @@ private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, onMessage: (
             val updated = currentWorkout.copy(
                 durationSeconds = duration * 60L,
                 activeSeconds = duration * 60L,
-                distanceMeters = distance,
+                distanceMeters = distance?.let {
+                    when {
+                        currentWorkout.sport == "Плавание" && units.pool == "ярды" -> it / 1.0936133
+                        currentWorkout.sport != "Плавание" && units.distance == "мили" -> it / KM_TO_MILES
+                        else -> it
+                    } * 1000.0
+                },
                 avgHeartRate = hr,
                 notes = notes
             )
