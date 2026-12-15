@@ -329,12 +329,12 @@ private fun MyGymApp() {
                     sport = sport,
                     durationSeconds = duration * 60L,
                     activeSeconds = duration * 60L,
-                    distanceMeters = distance.takeIf { it > 0.0 }?.let {
-                        when {
-                            sport == "Плавание" && displayUnits.pool == "ярды" -> it / 1.0936133
-                            sport != "Плавание" && displayUnits.distance == "мили" -> it / KM_TO_MILES
-                            else -> it
-                        } * 1000.0
+                    distanceMeters = distance.takeIf { it > 0.0 }?.let { value ->
+                        (when {
+                            sport == "Плавание" && displayUnits.pool == "ярды" -> value / 1.0936133
+                            sport != "Плавание" && displayUnits.distance == "мили" -> value / KM_TO_MILES
+                            else -> value
+                        }) * 1000.0
                     },
                     avgHeartRate = hr.takeIf { it > 0 },
                     rpe = rpe,
@@ -712,12 +712,12 @@ private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, onMessage: (
             val updated = currentWorkout.copy(
                 durationSeconds = duration * 60L,
                 activeSeconds = duration * 60L,
-                distanceMeters = distance?.let {
-                    when {
-                        currentWorkout.sport == "Плавание" && units.pool == "ярды" -> it / 1.0936133
-                        currentWorkout.sport != "Плавание" && units.distance == "мили" -> it / KM_TO_MILES
-                        else -> it
-                    } * 1000.0
+                distanceMeters = distance?.let { value ->
+                    (when {
+                        currentWorkout.sport == "Плавание" && units.pool == "ярды" -> value / 1.0936133
+                        currentWorkout.sport != "Плавание" && units.distance == "мили" -> value / KM_TO_MILES
+                        else -> value
+                    }) * 1000.0
                 },
                 avgHeartRate = hr,
                 notes = notes
