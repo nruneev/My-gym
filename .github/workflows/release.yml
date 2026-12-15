@@ -1,0 +1,40 @@
+name: Rigeqy signed release
+on:
+  push:
+    tags:
+      - "v*"
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Restore persistent signing key
+        env:
+          RIGEQY_KEYSTORE_BASE64: ${{ secrets.RIGEQY_KEYSTORE_BASE64 }}
+        run: |
+          echo "$RIGEQY_KEYSTORE_BASE64" | base64 --decode > release-keystore.jks
+          echo "RIGEQY_KEYSTORE_PATH=$GITHUB_WORKSPACE/release-keystore.jks" >> "$GITHUB_ENV"
+      - name: Build signed release APK
+        env:
+          RIGEQY_KEYSTORE_PASSWORD: ${{ secrets.RIGEQY_KEYSTORE_PASSWORD }}
+          RIGEQY_KEY_ALIAS: ${{ secrets.RIGEQY_KEY_ALIAS }}
+          RIGEQY_KEY_PASSWORD: ${{ secrets.RIGEQY_KEY_PASSWORD }}
+        run: gradle assembleRelease
+      - name: Publish direct APK download
+        uses: softprops/action-gh-release@v2
+        with:
+          files: app/build/outputs/apk/release/app-release.apk
+          name: Rigeqy ${{ github.ref_name }}
+          body: "Signed Rigeqy Android release. Download the APK from the assets below."
