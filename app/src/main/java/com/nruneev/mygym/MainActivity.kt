@@ -132,39 +132,52 @@ private fun MyGymApp() {
     var message by remember { mutableStateOf<String?>(null) }
     var selectedMetric by remember { mutableStateOf("Длительность") }
 
-    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri != null) scope.launch {
-            runCatching {
-                val parsed = FitImporter.parse(context, uri)
-                val existing = workouts.firstOrNull {
-                    (it.sport == parsed.workout.sport || it.sport == "Другое") &&
-                        kotlin.math.abs(it.startTime - parsed.workout.startTime) < 5 * 60 * 1000 &&
-                        kotlin.math.abs(it.durationSeconds - parsed.workout.durationSeconds) < 15 * 60
-                }
-                if (existing == null) {
-                    dao.upsertWorkout(parsed.workout)
-                    dao.upsertSamples(parsed.samples)
-                    message = "Импортировано: ${parsed.workout.sport}"
-                } else {
-                    val merged = existing.copy(
-                        sport = parsed.workout.sport,
-                        subtype = parsed.workout.subtype,
-                        durationSeconds = parsed.workout.durationSeconds.takeIf { it > 0 } ?: existing.durationSeconds,
-                        activeSeconds = parsed.workout.activeSeconds.takeIf { it > 0 } ?: existing.activeSeconds,
-                        distanceMeters = parsed.workout.distanceMeters ?: existing.distanceMeters,
-                        avgHeartRate = parsed.workout.avgHeartRate ?: existing.avgHeartRate,
-                        maxHeartRate = parsed.workout.maxHeartRate ?: existing.maxHeartRate,
-                        avgPower = parsed.workout.avgPower ?: existing.avgPower,
-                        maxPower = parsed.workout.maxPower ?: existing.maxPower,
-                        avgCadence = parsed.workout.avgCadence ?: existing.avgCadence,
-                        source = if (existing.source == "manual") "manual + FIT" else existing.source + " + FIT",
-                        sourceKey = parsed.workout.sourceKey
-                    )
-                    dao.upsertWorkout(merged)
-                    dao.upsertSamples(parsed.samples.map { it.copy(workoutId = existing.id) })
-                    message = "Данные FIT объединены с существующей тренировкой"
-                }
-            }.onFailure { message = "Не удалось импортировать FIT: ${it.message ?: "ошибка файла"}" }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
+        if (uris.isNotEmpty()) scope.launch {
+            var imported = 0
+            var mergedCount = 0
+            val errors = mutableListOf<String>()
+            val knownWorkouts = workouts.toMutableList()
+            uris.forEach { uri ->
+                runCatching {
+                    val parsed = FitImporter.parse(context, uri)
+                    val existing = knownWorkouts.firstOrNull {
+                        (it.sport == parsed.workout.sport || it.sport == "Другое") &&
+                            kotlin.math.abs(it.startTime - parsed.workout.startTime) < 5 * 60 * 1000 &&
+                            kotlin.math.abs(it.durationSeconds - parsed.workout.durationSeconds) < 15 * 60
+                    }
+                    if (existing == null) {
+                        dao.upsertWorkout(parsed.workout)
+                        dao.upsertSamples(parsed.samples)
+                        knownWorkouts.add(parsed.workout)
+                        imported++
+                    } else {
+                        val merged = existing.copy(
+                            sport = parsed.workout.sport,
+                            subtype = parsed.workout.subtype,
+                            durationSeconds = parsed.workout.durationSeconds.takeIf { it > 0 } ?: existing.durationSeconds,
+                            activeSeconds = parsed.workout.activeSeconds.takeIf { it > 0 } ?: existing.activeSeconds,
+                            distanceMeters = parsed.workout.distanceMeters ?: existing.distanceMeters,
+                            avgHeartRate = parsed.workout.avgHeartRate ?: existing.avgHeartRate,
+                            maxHeartRate = parsed.workout.maxHeartRate ?: existing.maxHeartRate,
+                            avgPower = parsed.workout.avgPower ?: existing.avgPower,
+                            maxPower = parsed.workout.maxPower ?: existing.maxPower,
+                            avgCadence = parsed.workout.avgCadence ?: existing.avgCadence,
+                            source = if (existing.source == "manual") "manual + FIT" else existing.source + " + FIT",
+                            sourceKey = parsed.workout.sourceKey
+                        )
+                        dao.upsertWorkout(merged)
+                        dao.upsertSamples(parsed.samples.map { it.copy(workoutId = existing.id) })
+                        val index = knownWorkouts.indexOfFirst { it.id == existing.id }
+                        if (index >= 0) knownWorkouts[index] = merged
+                        mergedCount++
+                    }
+                }.onFailure { errors.add("${uri.lastPathSegment ?: "FIT"}: ${it.message ?: "ошибка файла"}") }
+            }
+            message = buildString {
+                append("Обработка FIT завершена. Новых: $imported, объединено: $mergedCount.")
+                if (errors.isNotEmpty()) append("\nОшибок: ${errors.size}\n").append(errors.take(3).joinToString("\n"))
+            }
         }
     }
 
@@ -291,10 +304,8 @@ private fun MyGymApp() {
                         val workout = workouts.firstOrNull { it.id == selectedWorkout }
                         if (workout != null) WorkoutDetails(workout, dao, onMessage = { message = it }, onBack = { selectedWorkout = null })
                     }
-                    tab == 0 -> StatisticsScreen(workouts, selectedMonth, { selectedMonth = selectedMonth.minusMonths(1) }, { selectedMonth = selectedMonth.plusMonths(1) }, onDemo = {
-                        scope.launch { seedDemo(dao); message = "Добавлены демонстрационные тренировки" }
-                    })
-                    tab == 1 -> WorkoutsScreen(workouts, filterSport, { filterSport = it }, onOpen = { selectedWorkout = it }, onImport = { importLauncher.launch(arrayOf("*/*")) }, onAdd = { showAddWorkout = true })
+                    tab == 0 -> StatisticsScreen(workouts, selectedMonth, { selectedMonth = selectedMonth.minusMonths(1) }, { selectedMonth = selectedMonth.plusMonths(1) })
+                    tab == 1 -> WorkoutsScreen(workouts, filterSport, { filterSport = it }, onOpen = { selectedWorkout = it }, onImport = { importLauncher.launch(arrayOf("application/octet-stream", "application/vnd.ant.fit", "*/*")) }, onAdd = { showAddWorkout = true })
                     tab == 2 -> ExercisesScreen(exercises, workouts, onAdd = { showAddExercise = true })
                     tab == 3 -> ProfileScreen(metrics, onAdd = { showMetric = true })
                     else -> SettingsScreen(
@@ -306,14 +317,7 @@ private fun MyGymApp() {
                         },
                         onBackup = { backupLauncher.launch("mygym-backup-${System.currentTimeMillis()}.zip") },
                         onRestore = { restoreLauncher.launch(arrayOf("application/zip", "application/octet-stream")) },
-                        onClearDemo = {
-                            scope.launch {
-                                dao.clearDemoData()
-                                message = "Демонстрационные тренировки удалены. Остальные данные сохранены."
-                            }
-                        },
-                        demoCount = workouts.count { it.source == "demo" }
-                    )
+                     )
                 }
             }
         }
@@ -366,8 +370,7 @@ private fun MyGymApp() {
 @Composable
 private fun StatisticsScreen(
     workouts: List<WorkoutEntity>, month: YearMonth, previous: () -> Unit, next: () -> Unit,
-    onDemo: () -> Unit
-) {
+ ) {
     val monthWorkouts = workouts.filter { YearMonth.from(Instant.ofEpochMilli(it.startTime).atZone(ZoneId.systemDefault())) == month }
     val activeByDay = workouts.filter { it.activeSeconds > 0 }.groupBy {
         Instant.ofEpochMilli(it.startTime).atZone(ZoneId.systemDefault()).toLocalDate()
@@ -562,8 +565,7 @@ private fun StatisticsScreen(
                     }
                 }
             }
-            if (workouts.isEmpty()) item { OutlinedButton(onClick = onDemo, modifier = Modifier.fillMaxWidth()) { Text("Добавить демонстрационные данные") } }
-        }
+         }
     }
 }
 
@@ -824,32 +826,15 @@ private fun SettingsScreen(
     onUnitsChange: (DisplayUnits) -> Unit,
     onBackup: () -> Unit,
     onRestore: () -> Unit,
-    onClearDemo: () -> Unit,
-    demoCount: Int
-) {
+ ) {
     var confirmRestore by remember { mutableStateOf(false) }
-    var confirmClearDemo by remember { mutableStateOf(false) }
-     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+      LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Column(Modifier.padding(16.dp)) {
                     Text("Резервное копирование", fontWeight = FontWeight.Bold)
                     Button(onClick = onBackup, modifier = Modifier.fillMaxWidth()) { Text("Создать копию ZIP") }
                     OutlinedButton(onClick = { confirmRestore = true }, modifier = Modifier.fillMaxWidth()) { Text("Восстановить из ZIP") }
-                }
-            }
-        }
-        item {
-            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
-                Column(Modifier.padding(16.dp)) {
-                    Text("Тестовые данные", fontWeight = FontWeight.Bold)
-                    Text("Демонстрационных тренировок: $demoCount", color = Muted)
-                    OutlinedButton(
-                        onClick = { confirmClearDemo = true },
-                        enabled = demoCount > 0,
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("Удалить тестовые тренировки") }
-                    Text("Реальные и вручную добавленные тренировки не затрагиваются.", color = Muted, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
@@ -867,19 +852,12 @@ private fun SettingsScreen(
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Column(Modifier.padding(16.dp)) {
                     Text("О приложении", fontWeight = FontWeight.Bold)
-                    Text("My Gym 2.0-demo", color = Green)
+                    Text("My Gym 2.0", color = Green)
                     Text("Схема базы данных: 1", color = Muted)
                 }
             }
         }
     }
-    if (confirmClearDemo) AlertDialog(
-        onDismissRequest = { confirmClearDemo = false },
-        title = { Text("Удалить тестовые данные?") },
-        text = { Text("Будут удалены только тренировки, созданные кнопкой демонстрационных данных, и связанные с ними записи. Импортированные и вручную созданные тренировки останутся.") },
-        confirmButton = { TextButton(onClick = { confirmClearDemo = false; onClearDemo() }) { Text("Удалить") } },
-        dismissButton = { TextButton(onClick = { confirmClearDemo = false }) { Text("Отмена") } }
-    )
     if (confirmRestore) AlertDialog(
         onDismissRequest = { confirmRestore = false },
         title = { Text("Восстановить резервную копию?") },
@@ -1204,15 +1182,4 @@ private suspend fun migrateLegacySessions(context: Context, dao: WorkoutDao) {
         }
         if (newSets.isNotEmpty()) dao.upsertExerciseSets(newSets)
     }
-}
-
-private suspend fun seedDemo(dao: WorkoutDao) {
-    val now = System.currentTimeMillis()
-    val demo = listOf(
-        WorkoutEntity(UUID.randomUUID().toString(), now - 86400000L, "Бег", durationSeconds = 36 * 60L, activeSeconds = 36 * 60L, distanceMeters = 6200.0, avgHeartRate = 148, maxHeartRate = 166, rpe = 4, source = "demo"),
-        WorkoutEntity(UUID.randomUUID().toString(), now - 2 * 86400000L, "Велосипед", durationSeconds = 62 * 60L, activeSeconds = 62 * 60L, distanceMeters = 24000.0, avgHeartRate = 142, maxHeartRate = 160, avgPower = 154, maxPower = 310, avgCadence = 86, rpe = 3, source = "demo"),
-        WorkoutEntity(UUID.randomUUID().toString(), now - 4 * 86400000L, "Силовая", durationSeconds = 55 * 60L, activeSeconds = 55 * 60L, avgHeartRate = 118, maxHeartRate = 151, rpe = 6, source = "demo"),
-        WorkoutEntity(UUID.randomUUID().toString(), now - 6 * 86400000L, "Плавание", durationSeconds = 32 * 60L, activeSeconds = 32 * 60L, distanceMeters = 1200.0, avgHeartRate = 132, maxHeartRate = 149, rpe = 3, source = "demo")
-    )
-    demo.forEach { dao.upsertWorkout(it) }
 }
