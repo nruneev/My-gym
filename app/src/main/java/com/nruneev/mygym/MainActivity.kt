@@ -440,7 +440,7 @@ private fun StatisticsScreen(
             item {
                 Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                     Column(Modifier.padding(16.dp)) {
-                        Text("Время по видам спорта", fontWeight = FontWeight.Bold)
+                        Text("Распределение времени по видам спорта", fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(22.dp))
                         if (sportsDuration.isEmpty()) {
                             Text("Пока нет данных", color = Muted)
@@ -543,7 +543,7 @@ private fun StatisticsScreen(
                 }.filter { it.second > 0 }
                 Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                     Column(Modifier.padding(16.dp)) {
-                        Text("Развитие по видам спорта", fontWeight = FontWeight.Bold)
+                        Text("Распределение тренировок по видам спорта", fontWeight = FontWeight.Bold)
                         if (sportSessions.isEmpty()) {
                             Text("Пока нет тренировок", color = Muted)
                         } else {
