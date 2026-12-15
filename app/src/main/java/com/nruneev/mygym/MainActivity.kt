@@ -438,7 +438,7 @@ private fun StatisticsScreen(
                 Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                     Column(Modifier.padding(16.dp)) {
                         Text("Время по видам спорта", fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(16.dp))
+                        Spacer(Modifier.height(22.dp))
                         if (sportsDuration.isEmpty()) {
                             Text("Пока нет данных", color = Muted)
                         } else {
@@ -470,7 +470,7 @@ private fun StatisticsScreen(
                 Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                     Column(Modifier.padding(16.dp)) {
                         Text("Средний пульс по видам спорта", fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(16.dp))
+                        Spacer(Modifier.height(22.dp))
                         if (avgHr.isEmpty()) {
                             Text("Нет тренировок с пульсом за этот месяц", color = Muted)
                         } else {
@@ -579,7 +579,7 @@ private fun WorkoutsScreen(workouts: List<WorkoutEntity>, filter: String, onFilt
         }
         val shown = workouts.filter { filter == "Все" || it.sport == filter }
         if (shown.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Пока нет тренировок", color = Muted) }
-        else LazyColumn(contentPadding = PaddingValues(start = 16.dp, top = 40.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        else LazyColumn(contentPadding = PaddingValues(start = 16.dp, top = 20.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(shown, key = { it.id }) { w ->
                 Card(Modifier.fillMaxWidth().clickable { onOpen(w.id) }, colors = CardDefaults.cardColors(containerColor = Panel)) {
                     Column(Modifier.padding(16.dp)) {
