@@ -83,6 +83,26 @@ private fun activityShade(index: Int): Color =
     AccentBlue.copy(alpha = (1f - index * 0.13f).coerceIn(0.38f, 1f))
 
 private val metricOptions = listOf("Вес" to "кг", "Рост" to "см", "Пульс покоя" to "уд/мин", "Максимальный пульс" to "уд/мин", "FTP" to "Вт", "Размер ноги" to "EU")
+private data class DisplayUnits(val distance: String = "км", val weight: String = "кг", val pool: String = "м") {
+    companion object {
+        fun load(context: Context): DisplayUnits {
+            val p = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+            return DisplayUnits(p.getString("distance", "км") ?: "км", p.getString("weight", "кг") ?: "кг", p.getString("pool", "м") ?: "м")
+        }
+    }
+}
+private val LocalDisplayUnits = staticCompositionLocalOf { DisplayUnits() }
+private const val KM_TO_MILES = 0.621371
+private const val KG_TO_POUNDS = 2.2046226218
+private fun distanceUnit(sport: String, units: DisplayUnits) = if (sport == "Плавание") units.pool else units.distance
+private fun distanceValue(meters: Double, sport: String, units: DisplayUnits): Double = when {
+    sport == "Плавание" && units.pool == "ярды" -> meters * 1.0936133
+    sport != "Плавание" && units.distance == "мили" -> meters / 1000.0 * KM_TO_MILES
+    else -> meters / 1000.0
+}
+private fun formatDistance(meters: Double, sport: String, units: DisplayUnits): String =
+    String.format(Locale.getDefault(), if (sport == "Плавание") "%.0f %s" else "%.2f %s", distanceValue(meters, sport, units), distanceUnit(sport, units))
+private fun weightValue(kg: Double, units: DisplayUnits) = if (units.weight == "фунты") kg * KG_TO_POUNDS else kg
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -101,6 +121,7 @@ private fun MyGymApp() {
     val exercises by dao.observeExercises().collectAsState(initial = emptyList())
     val metrics by dao.observeMetrics().collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
+    var displayUnits by remember { mutableStateOf(DisplayUnits.load(context)) }
     var tab by remember { mutableIntStateOf(0) }
     var selectedWorkout by remember { mutableStateOf<String?>(null) }
     var showAddWorkout by remember { mutableStateOf(false) }
@@ -241,6 +262,7 @@ private fun MyGymApp() {
         ),
         typography = gymTypography
     ) {
+        CompositionLocalProvider(LocalDisplayUnits provides displayUnits) {
         Scaffold(
             containerColor = Bg,
             bottomBar = {                NavigationBar(containerColor = Panel, contentColor = Ink) {
@@ -276,7 +298,12 @@ private fun MyGymApp() {
                     tab == 2 -> ExercisesScreen(exercises, workouts, onAdd = { showAddExercise = true })
                     tab == 3 -> ProfileScreen(metrics, onAdd = { showMetric = true })
                     else -> SettingsScreen(
-                        context,
+                        units = displayUnits,
+                        onUnitsChange = { updated ->
+                            displayUnits = updated
+                            context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit()
+                                .putString("distance", updated.distance).putString("weight", updated.weight).putString("pool", updated.pool).apply()
+                        },
                         onBackup = { backupLauncher.launch("mygym-backup-${System.currentTimeMillis()}.zip") },
                         onRestore = { restoreLauncher.launch(arrayOf("application/zip", "application/octet-stream")) },
                         onClearDemo = {
@@ -302,7 +329,13 @@ private fun MyGymApp() {
                     sport = sport,
                     durationSeconds = duration * 60L,
                     activeSeconds = duration * 60L,
-                    distanceMeters = distance.takeIf { it > 0.0 }?.times(1000.0),
+                    distanceMeters = distance.takeIf { it > 0.0 }?.let { value ->
+                        (when {
+                            sport == "Плавание" && displayUnits.pool == "ярды" -> value / 1.0936133
+                            sport != "Плавание" && displayUnits.distance == "мили" -> value / KM_TO_MILES
+                            else -> value
+                        }) * 1000.0
+                    },
                     avgHeartRate = hr.takeIf { it > 0 },
                     rpe = rpe,
                     notes = notes,
@@ -327,6 +360,7 @@ private fun MyGymApp() {
     message?.let { msg ->
         AlertDialog(onDismissRequest = { message = null }, title = { Text("My Gym") }, text = { Text(msg) }, confirmButton = { TextButton(onClick = { message = null }) { Text("ОК") } })
     }
+        }
 }
 
 @Composable
@@ -404,7 +438,7 @@ private fun StatisticsScreen(
                 Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                     Column(Modifier.padding(16.dp)) {
                         Text("Время по видам спорта", fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(16.dp))
                         if (sportsDuration.isEmpty()) {
                             Text("Пока нет данных", color = Muted)
                         } else {
@@ -436,7 +470,7 @@ private fun StatisticsScreen(
                 Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                     Column(Modifier.padding(16.dp)) {
                         Text("Средний пульс по видам спорта", fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(16.dp))
                         if (avgHr.isEmpty()) {
                             Text("Нет тренировок с пульсом за этот месяц", color = Muted)
                         } else {
@@ -533,18 +567,19 @@ private fun StatisticsScreen(
 
 @Composable
 private fun WorkoutsScreen(workouts: List<WorkoutEntity>, filter: String, onFilter: (String) -> Unit, onOpen: (String) -> Unit, onImport: () -> Unit, onAdd: () -> Unit) {
+    val units = LocalDisplayUnits.current
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             val filters = listOf("Все") + sports
             filters.forEach { f -> FilterChip(selected = filter == f, onClick = { onFilter(f) }, label = { Text(f) }) }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(top = 0.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().offset(y = (-24).dp).padding(horizontal = 18.dp).padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = onImport, modifier = Modifier.weight(1f)) { Icon(Icons.Default.FileOpen, null); Text("Импорт FIT") }
             Button(onClick = onAdd, modifier = Modifier.weight(1f)) { Icon(Icons.Default.Add, null); Text("Вручную") }
         }
         val shown = workouts.filter { filter == "Все" || it.sport == filter }
         if (shown.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Пока нет тренировок", color = Muted) }
-        else LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        else LazyColumn(contentPadding = PaddingValues(start = 16.dp, top = 40.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(shown, key = { it.id }) { w ->
                 Card(Modifier.fillMaxWidth().clickable { onOpen(w.id) }, colors = CardDefaults.cardColors(containerColor = Panel)) {
                     Column(Modifier.padding(16.dp)) {
@@ -555,7 +590,7 @@ private fun WorkoutsScreen(workouts: List<WorkoutEntity>, filter: String, onFilt
                         Text(DateTimeFormatter.ofPattern("dd.MM.yyyy · HH:mm").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(w.startTime)), color = Muted)
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 8.dp)) {
                             Text("${w.activeSeconds / 60} мин")
-                            w.distanceMeters?.let { Text("${"%.2f".format(it / 1000)} км") }
+                            w.distanceMeters?.let { Text(formatDistance(it, w.sport, units)) }
                             w.avgHeartRate?.let { Text("$it уд/мин") }
                             w.rpe?.let { Text("RPE $it/10") }
                         }
@@ -568,6 +603,7 @@ private fun WorkoutsScreen(workouts: List<WorkoutEntity>, filter: String, onFilt
 
 @Composable
 private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, onMessage: (String) -> Unit, onBack: () -> Unit) {
+    val units = LocalDisplayUnits.current
     val scope = rememberCoroutineScope()
     var currentWorkout by remember(workout.id) { mutableStateOf(workout) }
     var samples by remember(currentWorkout.id) { mutableStateOf<List<WorkoutSampleEntity>>(emptyList()) }
@@ -599,8 +635,12 @@ private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, onMessage: (
     )
     val metrics = buildList {
         add("Время активности" to durationText)
-        currentWorkout.distanceMeters?.let { add("Дистанция" to String.format(Locale.getDefault(), "%.2f км", it / 1000.0)) }
-        averageSpeed?.let { add("Средняя скорость" to String.format(Locale.getDefault(), "%.1f км/ч", it)) }
+        currentWorkout.distanceMeters?.let { add("Дистанция" to formatDistance(it, currentWorkout.sport, units)) }
+        averageSpeed?.let {
+            val speed = if (currentWorkout.sport == "Плавание") it * (if (units.pool == "ярды") 1.0936133 else 1.0) else if (units.distance == "мили") it * KM_TO_MILES else it
+            val speedUnit = if (currentWorkout.sport == "Плавание") "${units.pool}/с" else if (units.distance == "мили") "миль/ч" else "км/ч"
+            add("Средняя скорость" to String.format(Locale.getDefault(), "%.1f %s", speed, speedUnit))
+        }
         currentWorkout.avgHeartRate?.let { add("Средний пульс" to "$it уд/мин") }
         currentWorkout.maxHeartRate?.let { add("Максимальный пульс" to "$it уд/мин") }
         currentWorkout.avgPower?.let { add("Средняя мощность" to "$it Вт") }
@@ -636,13 +676,14 @@ private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, onMessage: (
         }
         val heartRatePoints = orderedSamples.mapNotNull { s -> s.heartRate?.toFloat()?.let { s.timestamp to it } }
         val powerPoints = orderedSamples.mapNotNull { s -> s.power?.toFloat()?.let { s.timestamp to it } }
-        val speedPoints = orderedSamples.mapNotNull { s -> s.speedMetersPerSecond?.times(3.6)?.toFloat()?.let { s.timestamp to it } }
+        val speedFactor = if (currentWorkout.sport == "Плавание") (if (units.pool == "ярды") 1.0936133 else 1.0) else if (units.distance == "мили") KM_TO_MILES else 1.0
+        val speedPoints = orderedSamples.mapNotNull { s -> s.speedMetersPerSecond?.times(3.6 * speedFactor)?.toFloat()?.let { s.timestamp to it } }
         val cadencePoints = orderedSamples.mapNotNull { s -> s.cadence?.toFloat()?.let { s.timestamp to it } }
         val altitudePoints = orderedSamples.mapNotNull { s -> s.altitudeMeters?.toFloat()?.let { s.timestamp to it } }
 
         if (heartRatePoints.size > 1) item { MetricChart("Пульс", "уд/мин", heartRatePoints) }
         if (powerPoints.size > 1) item { MetricChart("Мощность", "Вт", powerPoints) }
-        if (speedPoints.size > 1) item { MetricChart("Скорость", "км/ч", speedPoints) }
+        if (speedPoints.size > 1) item { MetricChart("Скорость", if (currentWorkout.sport == "Плавание") "${units.pool}/ч" else if (units.distance == "мили") "миль/ч" else "км/ч", speedPoints) }
         if (cadencePoints.size > 1) item { MetricChart("Каденс", "об/мин", cadencePoints) }
         if (altitudePoints.size > 1) item { MetricChart("Высота", "м", altitudePoints) }
         if (currentWorkout.sport == "Силовая") item {
@@ -651,7 +692,7 @@ private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, onMessage: (
                     Text("Упражнения и подходы", fontWeight = FontWeight.Bold)
                     sets.forEach { set ->
                         val name = allExercises.firstOrNull { it.id == set.exerciseId }?.name ?: "Упражнение"
-                        Text("$name · ${set.kind}: ${set.weightKg ?: "—"} кг × ${set.reps ?: "—"}")
+                        Text("$name · ${set.kind}: ${set.weightKg?.let { String.format(Locale.getDefault(), "%.1f", weightValue(it, units)) } ?: "—"} ${units.weight} × ${set.reps ?: "—"}")
                     }
                     TextButton(onClick = { showAddSet = true }) { Icon(Icons.Default.Add, null); Text("Добавить подход") }
                 }
@@ -660,7 +701,8 @@ private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, onMessage: (
     }
     if (showAddSet) AddWorkoutSetDialog(exercises = allExercises, onDismiss = { showAddSet = false }, onSave = { exerciseId, kind, weight, reps ->
         scope.launch {
-            dao.upsertExerciseSets(listOf(ExerciseSetEntity(workoutId = currentWorkout.id, exerciseId = exerciseId, position = sets.size, kind = kind, weightKg = weight, reps = reps)))
+            val storedKg = weight?.let { if (units.weight == "фунты") it / KG_TO_POUNDS else it }
+            dao.upsertExerciseSets(listOf(ExerciseSetEntity(workoutId = currentWorkout.id, exerciseId = exerciseId, position = sets.size, kind = kind, weightKg = storedKg, reps = reps)))
             sets = dao.getExerciseSets(currentWorkout.id)
             showAddSet = false
         }
@@ -670,7 +712,13 @@ private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, onMessage: (
             val updated = currentWorkout.copy(
                 durationSeconds = duration * 60L,
                 activeSeconds = duration * 60L,
-                distanceMeters = distance,
+                distanceMeters = distance?.let { value ->
+                    (when {
+                        currentWorkout.sport == "Плавание" && units.pool == "ярды" -> value / 1.0936133
+                        currentWorkout.sport != "Плавание" && units.distance == "мили" -> value / KM_TO_MILES
+                        else -> value
+                    }) * 1000.0
+                },
                 avgHeartRate = hr,
                 notes = notes
             )
@@ -702,6 +750,7 @@ private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, onMessage: (
 
 @Composable
 private fun AddWorkoutSetDialog(exercises: List<ExerciseEntity>, onDismiss: () -> Unit, onSave: (String, String, Double?, Int?) -> Unit) {
+    val units = LocalDisplayUnits.current
     var exerciseId by remember { mutableStateOf(exercises.firstOrNull()?.id.orEmpty()) }
     var kind by remember { mutableStateOf("Основной") }
     var weight by remember { mutableStateOf("") }
@@ -710,7 +759,7 @@ private fun AddWorkoutSetDialog(exercises: List<ExerciseEntity>, onDismiss: () -
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             exercises.forEach { ex -> Row(verticalAlignment = Alignment.CenterVertically) { RadioButton(selected = exerciseId == ex.id, onClick = { exerciseId = ex.id }); Text(ex.name) } }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { listOf("Разминка", "Основной", "Заминка").forEach { value -> FilterChip(selected = kind == value, onClick = { kind = value }, label = { Text(value) }) } }
-            OutlinedTextField(weight, { weight = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' } }, label = { Text("Вес, кг") }, singleLine = true)
+            OutlinedTextField(weight, { weight = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' } }, label = { Text("Вес, ${units.weight}") }, singleLine = true)
             OutlinedTextField(reps, { reps = it.filter(Char::isDigit) }, label = { Text("Повторения") }, singleLine = true)
         }
     }, confirmButton = { TextButton(enabled = exerciseId.isNotBlank(), onClick = { onSave(exerciseId, kind, weight.replace(',', '.').toDoubleOrNull(), reps.toIntOrNull()) }) { Text("Сохранить") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } })
@@ -734,6 +783,7 @@ private fun ExercisesScreen(exercises: List<ExerciseEntity>, workouts: List<Work
 
 @Composable
 private fun ProfileScreen(metrics: List<ProfileMetricEntity>, onAdd: () -> Unit) {
+    val units = LocalDisplayUnits.current
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
@@ -750,9 +800,16 @@ private fun ProfileScreen(metrics: List<ProfileMetricEntity>, onAdd: () -> Unit)
                 Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(key, fontWeight = FontWeight.SemiBold)
-                        Text(latest?.let { "${it.value} ${it.unit} · ${DateTimeFormatter.ofPattern("dd.MM.yyyy").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(it.effectiveAt))}" } ?: "Не указано", color = Muted)
+                        Text(latest?.let {
+                            val v = if (key == "Вес") weightValue(it.value, units) else it.value
+                            val u = if (key == "Вес") units.weight else it.unit
+                            "${String.format(Locale.getDefault(), "%.1f", v)} $u · ${DateTimeFormatter.ofPattern("dd.MM.yyyy").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(it.effectiveAt))}"
+                        } ?: "Не указано", color = Muted)
                     }
-                    if (latest != null) Text("${latest.value}", color = Green, style = MaterialTheme.typography.titleLarge)
+                    if (latest != null) {
+                        val v = if (key == "Вес") weightValue(latest.value, units) else latest.value
+                        Text(String.format(Locale.getDefault(), "%.1f", v), color = Green, style = MaterialTheme.typography.titleLarge)
+                    }
                 }
             }
         }
@@ -761,7 +818,8 @@ private fun ProfileScreen(metrics: List<ProfileMetricEntity>, onAdd: () -> Unit)
 
 @Composable
 private fun SettingsScreen(
-    context: Context,
+    units: DisplayUnits,
+    onUnitsChange: (DisplayUnits) -> Unit,
     onBackup: () -> Unit,
     onRestore: () -> Unit,
     onClearDemo: () -> Unit,
@@ -769,10 +827,7 @@ private fun SettingsScreen(
 ) {
     var confirmRestore by remember { mutableStateOf(false) }
     var confirmClearDemo by remember { mutableStateOf(false) }
-    var distanceUnit by remember { mutableStateOf(context.getSharedPreferences("settings", Context.MODE_PRIVATE).getString("distance", "км") ?: "км") }
-    var weightUnit by remember { mutableStateOf(context.getSharedPreferences("settings", Context.MODE_PRIVATE).getString("weight", "кг") ?: "кг") }
-    var poolUnit by remember { mutableStateOf(context.getSharedPreferences("settings", Context.MODE_PRIVATE).getString("pool", "м") ?: "м") }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Column(Modifier.padding(16.dp)) {
@@ -800,9 +855,9 @@ private fun SettingsScreen(
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Column(Modifier.padding(16.dp)) {
                     Text("Единицы измерения", fontWeight = FontWeight.Bold)
-                    UnitRow("Дистанция", distanceUnit, listOf("км", "мили")) { distanceUnit = it; context.getSharedPreferences("settings", 0).edit().putString("distance", it).apply() }
-                    UnitRow("Вес", weightUnit, listOf("кг", "фунты")) { weightUnit = it; context.getSharedPreferences("settings", 0).edit().putString("weight", it).apply() }
-                    UnitRow("Плавание", poolUnit, listOf("м", "ярды")) { poolUnit = it; context.getSharedPreferences("settings", 0).edit().putString("pool", it).apply() }
+                    UnitRow("Дистанция", units.distance, listOf("км", "мили")) { onUnitsChange(units.copy(distance = it)) }
+                    UnitRow("Вес", units.weight, listOf("кг", "фунты")) { onUnitsChange(units.copy(weight = it)) }
+                    UnitRow("Плавание", units.pool, listOf("м", "ярды")) { onUnitsChange(units.copy(pool = it)) }
                 }
             }
         }
@@ -836,23 +891,25 @@ private fun SettingsScreen(
 @Composable
 private fun EditWorkoutDialog(workout: WorkoutEntity, onDismiss: () -> Unit, onSave: (Int, Double?, Int?, String) -> Unit) {
     var duration by remember { mutableStateOf((workout.activeSeconds / 60).toString()) }
-    var distance by remember { mutableStateOf(workout.distanceMeters?.div(1000.0)?.toString().orEmpty()) }
+    val units = LocalDisplayUnits.current
+    var distance by remember { mutableStateOf(workout.distanceMeters?.let { distanceValue(it, workout.sport, units) }?.toString().orEmpty()) }
     var hr by remember { mutableStateOf(workout.avgHeartRate?.toString().orEmpty()) }
     var notes by remember { mutableStateOf(workout.notes) }
     AlertDialog(onDismissRequest = onDismiss, title = { Text("Редактировать тренировку") }, text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(duration, { duration = it.filter(Char::isDigit) }, label = { Text("Активное время, мин") }, singleLine = true)
-            OutlinedTextField(distance, { distance = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' } }, label = { Text("Дистанция, км") }, singleLine = true)
+            OutlinedTextField(distance, { distance = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' } }, label = { Text("Дистанция, ${distanceUnit(workout.sport, units)}") }, singleLine = true)
             OutlinedTextField(hr, { hr = it.filter(Char::isDigit) }, label = { Text("Средний пульс") }, singleLine = true)
             OutlinedTextField(notes, { notes = it }, label = { Text("Заметки") }, minLines = 2)
         }
     }, confirmButton = { TextButton(onClick = {
-        onSave(duration.toIntOrNull() ?: 0, distance.replace(',', '.').toDoubleOrNull()?.times(1000.0), hr.toIntOrNull(), notes)
+        onSave(duration.toIntOrNull() ?: 0, distance.replace(',', '.').toDoubleOrNull(), hr.toIntOrNull(), notes)
     }) { Text("Сохранить") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } })
 }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AddWorkoutDialog(onDismiss: () -> Unit, onSave: (String, Long, Int, Double, Int, Int?, String) -> Unit) {
+    val units = LocalDisplayUnits.current
     var sport by remember { mutableStateOf("Велосипед") }
     var duration by remember { mutableStateOf("45") }
     var distance by remember { mutableStateOf("") }
@@ -869,7 +926,7 @@ private fun AddWorkoutDialog(onDismiss: () -> Unit, onSave: (String, Long, Int, 
             }
             sports.forEach { s -> Row(verticalAlignment = Alignment.CenterVertically) { RadioButton(selected = sport == s, onClick = { sport = s }); Text(s) } }
             OutlinedTextField(duration, { duration = it.filter(Char::isDigit) }, label = { Text("Активное время, мин") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
-            OutlinedTextField(distance, { distance = it.filter { c -> c.isDigit() || c == '.' || c == ',' } }, label = { Text("Дистанция, км (если есть)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
+            OutlinedTextField(distance, { distance = it.filter { c -> c.isDigit() || c == '.' || c == ',' } }, label = { Text("Дистанция, ${distanceUnit(sport, units)} (если есть)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
             OutlinedTextField(hr, { hr = it.filter(Char::isDigit) }, label = { Text("Средний пульс (если есть)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
             Text("RPE: $rpe/10")
             Slider(value = rpe.toFloat(), onValueChange = { rpe = it.toInt() }, valueRange = 1f..10f, steps = 8)
@@ -903,13 +960,17 @@ private fun AddExerciseDialog(onDismiss: () -> Unit, onSave: (String, String, St
 private fun AddMetricDialog(onDismiss: () -> Unit, onSave: (String, Double, String) -> Unit) {
     var key by remember { mutableStateOf(metricOptions.first().first) }
     var value by remember { mutableStateOf("") }
-    val unit = metricOptions.firstOrNull { it.first == key }?.second ?: ""
+    val units = LocalDisplayUnits.current
+    val unit = if (key == "Вес") units.weight else metricOptions.firstOrNull { it.first == key }?.second ?: ""
     AlertDialog(onDismissRequest = onDismiss, title = { Text("Новый показатель") }, text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             metricOptions.forEach { (label, _) -> Row(verticalAlignment = Alignment.CenterVertically) { RadioButton(selected = key == label, onClick = { key = label }); Text(label) } }
             OutlinedTextField(value, { value = it.filter { c -> c.isDigit() || c == '.' || c == ',' } }, label = { Text("Значение ($unit)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
         }
-    }, confirmButton = { TextButton(enabled = value.isNotBlank(), onClick = { value.replace(',', '.').toDoubleOrNull()?.let { onSave(key, it, unit) } }) { Text("Сохранить") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } })
+    }, confirmButton = { TextButton(enabled = value.isNotBlank(), onClick = { value.replace(',', '.').toDoubleOrNull()?.let {
+            val canonical = if (key == "Вес" && units.weight == "фунты") it / KG_TO_POUNDS else it
+            onSave(key, canonical, if (key == "Вес") "кг" else unit)
+        } }) { Text("Сохранить") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } })
 }
 
 @Composable
