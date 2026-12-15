@@ -43,9 +43,10 @@ jobs:
           path: Rigeqy.apk
           if-no-files-found: error
       - name: Publish direct APK download
-        if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
           files: Rigeqy.apk
-          name: Rigeqy ${{ github.ref_name }}
+          tag_name: v1.0.0
+          target_commitish: release/rigeqy-first-release
+          name: Rigeqy 1.0.0
           body: "Signed Rigeqy Android release. Download Rigeqy.apk from the assets below."
