@@ -1321,23 +1321,35 @@ private fun exportStatisticsImage(context: Context, workouts: List<WorkoutEntity
                 paint.style = Paint.Style.FILL
                 paint.color = ink
                 paint.textAlign = Paint.Align.CENTER
-                paint.textSize = 34f
                 paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
-                canvas.drawText(center, 540f, top + 220f, paint)
+                if (center.endsWith(" тренировок")) {
+                    val count = center.removeSuffix(" тренировок")
+                    paint.textSize = 34f
+                    canvas.drawText(count, 540f, top + 210f, paint)
+                    paint.color = muted
+                    paint.textSize = 19f
+                    paint.typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
+                    canvas.drawText("тренировок", 540f, top + 239f, paint)
+                } else {
+                    paint.textSize = 34f
+                    canvas.drawText(center, 540f, top + 220f, paint)
+                }
                 paint.textAlign = Paint.Align.LEFT
                 val legendStart = top + 390f
+                val legendLeft = 205f
+                val labelX = legendLeft + 24f
+                val valueRight = width - legendLeft
                 values.forEachIndexed { index, item ->
                     val y = legendStart + index * 32f
                     paint.textSize = 22f
                     paint.typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
-                    val labelWidth = paint.measureText(item.first)
-                    val valueWidth = paint.measureText(item.third)
-                    val groupWidth = 18f + 14f + labelWidth + 28f + valueWidth
-                    val groupLeft = (width - groupWidth) / 2f
                     paint.color = palette[sports.indexOf(item.first).coerceAtLeast(0)]
-                    canvas.drawCircle(groupLeft + 8f, y - 7f, 8f, paint)
-                    drawText(item.first, groupLeft + 22f, y, 22f, ink)
-                    drawText(item.third, groupLeft + 22f + labelWidth + 28f, y, 22f, muted)
+                    canvas.drawCircle(legendLeft + 8f, y - 7f, 8f, paint)
+                    drawText(item.first, labelX, y, 22f, ink)
+                    paint.color = muted
+                    paint.textAlign = Paint.Align.RIGHT
+                    canvas.drawText(item.third, valueRight, y, paint)
+                    paint.textAlign = Paint.Align.LEFT
                 }
             }
             top += chartHeight + gap
