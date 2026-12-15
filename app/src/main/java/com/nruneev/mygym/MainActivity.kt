@@ -413,7 +413,7 @@ private fun StatisticsScreen(
                 Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel, contentColor = Ink)) {
                     Column(Modifier.padding(16.dp)) {
                         Text("Активность", fontWeight = FontWeight.Bold)
-                        Text("${totalMinutes / 60} ч ${totalMinutes % 60} мин за месяц", color = Green, style = MaterialTheme.typography.headlineSmall)
+                        Text("${totalMinutes / 60} ч ${totalMinutes % 60} мин за месяц · ${monthWorkouts.size} тренировок", color = Green, style = MaterialTheme.typography.headlineSmall)
                         Spacer(Modifier.height(12.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) { listOf("Пн","Вт","Ср","Чт","Пт","Сб","Вс").forEach { Text(it, modifier = Modifier.weight(1f), color = Muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center, style = MaterialTheme.typography.labelSmall) } }
                         val rows = calendarCells.chunked(7)
@@ -1283,7 +1283,7 @@ private fun exportStatisticsImage(context: Context, workouts: List<WorkoutEntity
         val calendarTop = 190f
         drawCard(calendarTop, calendarTop + calendarHeight)
         drawText("Активность", 72f, 252f, 34f, ink, true)
-        drawText((minutes / 60).toString() + " ч " + (minutes % 60).toString() + " мин за месяц", 72f, 316f, 42f, android.graphics.Color.rgb(114,184,138), true)
+        drawText((minutes / 60).toString() + " ч " + (minutes % 60).toString() + " мин · " + selected.size + " тренировок", 72f, 316f, 37f, android.graphics.Color.rgb(114,184,138), true)
         val cell = 122f; val cellGap = 8f; val gridY = 374f
         listOf("Пн","Вт","Ср","Чт","Пт","Сб","Вс").forEachIndexed { index, label -> drawText(label, 72f + index * (cell + cellGap), gridY, 22f, muted) }
         val offset = (month.atDay(1).dayOfWeek.value + 6) % 7
