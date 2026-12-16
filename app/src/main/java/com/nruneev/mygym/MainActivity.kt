@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.collectAsState
@@ -145,6 +146,7 @@ private fun MyGymApp() {
     var filterSport by remember { mutableStateOf("Все") }
     var message by remember { mutableStateOf<String?>(null) }
     var corosConnected by remember { mutableStateOf(CorosAuthManager.isConnected(context)) }
+    var corosSyncing by remember { mutableStateOf(false) }
     var selectedMetric by remember { mutableStateOf("Длительность") }
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
@@ -314,6 +316,23 @@ private fun MyGymApp() {
                     if (tab == 0 && selectedWorkout == null) {
                         IconButton(onClick = { exportStatisticsImage(context, workouts, selectedMonth) }) {
                             Icon(Icons.Default.Share, contentDescription = "Экспорт статистики")
+                        }
+                    }
+                    if (tab == 1 && selectedWorkout == null && corosConnected) {
+                        IconButton(onClick = {
+                            if (!corosSyncing) scope.launch {
+                                corosSyncing = true
+                                runCatching { CorosSyncManager.syncLastMonth(context, dao) }
+                                    .onSuccess { result ->
+                                        message = "COROS: добавлено ${result.imported}, уже было ${result.alreadyPresent}" +
+                                            if (result.unavailable > 0) ", недоступно FIT: ${result.unavailable}" else ""
+                                    }
+                                    .onFailure { message = "Ошибка синхронизации COROS: ${it.message}" }
+                                corosSyncing = false
+                            }
+                        }, enabled = !corosSyncing) {
+                            if (corosSyncing) CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                            else Icon(Icons.Default.Refresh, contentDescription = "Синхронизировать COROS за месяц")
                         }
                     }
                     if (tab == 2) IconButton(onClick = { showAddExercise = true }) { Icon(Icons.Default.Add, "Добавить упражнение") }
