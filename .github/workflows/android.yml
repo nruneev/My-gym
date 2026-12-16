@@ -1,7 +1,7 @@
 name: Rigeqy Android build
 on:
   push:
-    branches: [ "main", "release/rigeqy-first-release" ]
+    branches: [ "main", "release/rigeqy-first-release", "feature/coros-integration" ]
   workflow_dispatch:
 permissions:
   contents: read
