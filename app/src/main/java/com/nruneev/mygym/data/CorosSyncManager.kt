@@ -43,9 +43,12 @@ object CorosSyncManager {
         val urls = linkedSetOf<String>()
         var successfulDateCalls = 0
         var failedDateCalls = 0
+        var activityCount = 0
+        var successfulFitCalls = 0
+        var failedFitCalls = 0
 
-        // First inspect the activity list. It exposes the real COROS activity
-        // identifiers and sport codes needed for per-activity FIT retrieval.
+        // COROS returns activity records as human-readable text, not JSON.
+        // Extract the paired LabelId + SportType values from each record.
         try {
             val records = CorosAuthManager.callTool(
                 context,
@@ -56,16 +59,56 @@ object CorosSyncManager {
                     .put("limit", 50)
             )
             successfulDateCalls++
-            log += "querySportRecords: ответ получен"
-            log += "Активности COROS (сырой ответ): ${records.toString().take(5000)}"
+            val recordText = buildString {
+                val parts = records.optJSONArray("content")
+                if (parts != null) {
+                    for (i in 0 until parts.length()) {
+                        val part = parts.optJSONObject(i)
+                        if (part?.optString("type") == "text") append(part.optString("text")).append("\\n")
+                    }
+                } else append(records.toString())
+            }
+            val activities = Regex("""LabelId:\\s*(\\d+)\\s*\\|\\s*SportType:\\s*(\\d+)""")
+                .findAll(recordText)
+                .map { it.groupValues[1] to it.groupValues[2] }
+                .distinct()
+                .toList()
+            activityCount = activities.size
+            log += "querySportRecords: найдено активностей: ${activities.size}"
+            if (activities.isEmpty()) {
+                log += "Фрагмент ответа: ${recordText.take(1800)}"
+            }
+
+            // Fetch each activity by its own identifier and sport code.
+            // COROS limits FIT downloads/links to 50 files per user per 24h.
+            for ((labelId, sportType) in activities.take(45)) {
+                try {
+                    val fitResult = CorosAuthManager.callTool(
+                        context,
+                        "queryActivityFitFileDownloadUrls",
+                        JSONObject().put("labelId", labelId).put("sportType", sportType)
+                    )
+                    successfulFitCalls++
+                    val found = extractUrls(fitResult)
+                    urls += found
+                    if (found.isEmpty() && successfulFitCalls <= 5) {
+                        log += "FIT URL для LabelId=$labelId SportType=$sportType не найден; ответ: ${fitResult.toString().take(900)}"
+                    }
+                } catch (e: Exception) {
+                    failedFitCalls++
+                    if (failedFitCalls <= 10) {
+                        log += "FIT URL ERROR LabelId=$labelId SportType=$sportType: ${e.javaClass.simpleName}: ${e.message}"
+                    }
+                }
+            }
         } catch (e: Exception) {
             failedDateCalls++
             log += "querySportRecords ERROR: ${e.javaClass.simpleName}: ${e.message}"
         }
 
         log.add(0, "Период: $firstDay — $today")
-        log.add(1, "Запросов списка активностей: ${successfulDateCalls + failedDateCalls}; успешно: $successfulDateCalls; ошибок: $failedDateCalls")
-        log.add(2, "Уникальных FIT-ссылок: ${urls.size} (получение ссылок пока не запускалось)")
+        log.add(1, "Запросов списка активностей: ${successfulDateCalls + failedDateCalls}; успешно: $successfulDateCalls; ошибок: $failedDateCalls; найдено активностей: $activityCount")
+        log.add(2, "FIT-запросов: ${successfulFitCalls + failedFitCalls}; успешно: $successfulFitCalls; ошибок: $failedFitCalls; уникальных ссылок: ${urls.size}")
 
         var imported = 0
         var alreadyPresent = 0
