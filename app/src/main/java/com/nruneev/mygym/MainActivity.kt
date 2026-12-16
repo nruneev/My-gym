@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -415,7 +416,7 @@ private fun MyGymApp() {
         scope.launch { dao.upsertMetric(ProfileMetricEntity(metricKey = key, value = value, unit = unit, effectiveAt = System.currentTimeMillis())); showMetric = false }
     })
     message?.let { msg ->
-        AlertDialog(onDismissRequest = { message = null }, title = { Text("My Gym") }, text = { Text(msg) }, confirmButton = { TextButton(onClick = { message = null }) { Text("ОК") } })
+        AlertDialog(onDismissRequest = { message = null }, title = { Text("My Gym") }, text = { Text(msg, modifier = Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) }, confirmButton = { TextButton(onClick = { message = null }) { Text("ОК") } })
     }
         }
 }
