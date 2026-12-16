@@ -9,6 +9,8 @@ import android.graphics.RectF
 import android.provider.MediaStore
 import android.net.Uri
 import android.os.Bundle
+import android.os.Build
+import android.Manifest
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -38,6 +41,7 @@ import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.collectAsState
@@ -55,6 +59,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.nruneev.mygym.data.*
 import kotlinx.coroutines.launch
+import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.flow.first
 import org.json.JSONArray
 import java.text.SimpleDateFormat
@@ -116,6 +121,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent { MyGymApp() }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+    }
+
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -137,6 +148,9 @@ private fun MyGymApp() {
     var selectedMonth by remember { mutableStateOf(YearMonth.now()) }
     var filterSport by remember { mutableStateOf("Все") }
     var message by remember { mutableStateOf<String?>(null) }
+    var corosConnected by remember { mutableStateOf(CorosAuthManager.isConnected(context)) }
+    var corosSyncing by remember { mutableStateOf(false) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     var selectedMetric by remember { mutableStateOf("Длительность") }
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
@@ -234,6 +248,10 @@ private fun MyGymApp() {
         }
     }
 
+    LaunchedEffect(corosConnected) {
+        if (corosConnected) CorosSyncWorker.schedule(context) else CorosSyncWorker.cancel(context)
+    }
+
     LaunchedEffect(Unit) {
         if (dao.observeExercises().first().isEmpty()) {
             listOf(
@@ -308,6 +326,24 @@ private fun MyGymApp() {
                             Icon(Icons.Default.Share, contentDescription = "Экспорт статистики")
                         }
                     }
+                    if (tab == 1 && selectedWorkout == null && corosConnected) {
+                        IconButton(onClick = {
+                            if (!corosSyncing) scope.launch {
+                                corosSyncing = true
+                                runCatching { CorosSyncManager.syncLastMonth(context, dao) }
+                                    .onSuccess { result ->
+                                        message = "COROS: добавлено ${result.imported}, уже было ${result.alreadyPresent}" +
+                                            (if (result.unavailable > 0) ", недоступно FIT: ${result.unavailable}" else "") +
+                                            "\n\nДИАГНОСТИКА\n${result.diagnostics}"
+                                    }
+                                    .onFailure { message = "Ошибка синхронизации COROS: ${it.message}" }
+                                corosSyncing = false
+                            }
+                        }, enabled = !corosSyncing) {
+                            if (corosSyncing) CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                            else Icon(Icons.Default.Refresh, contentDescription = "Синхронизировать COROS за месяц")
+                        }
+                    }
                     if (tab == 2) IconButton(onClick = { showAddExercise = true }) { Icon(Icons.Default.Add, "Добавить упражнение") }
                     if (selectedWorkout != null) IconButton(onClick = { selectedWorkout = null }) { Icon(Icons.Default.ArrowBack, "Назад") }
                 }
@@ -319,7 +355,7 @@ private fun MyGymApp() {
                     tab == 0 -> StatisticsScreen(workouts, selectedMonth, { selectedMonth = selectedMonth.minusMonths(1) }, { selectedMonth = selectedMonth.plusMonths(1) })
                     tab == 1 -> WorkoutsScreen(workouts, filterSport, { filterSport = it }, onOpen = { selectedWorkout = it }, onImport = { importLauncher.launch(arrayOf("application/octet-stream", "application/vnd.ant.fit", "*/*")) }, onAdd = { showAddWorkout = true })
                     tab == 2 -> ExercisesScreen(exercises, workouts, onAdd = { showAddExercise = true })
-                    tab == 3 -> ProfileScreen(metrics, onAdd = { showMetric = true })
+                    tab == 3 -> ProfileScreen(metrics = metrics, onAdd = { showMetric = true })
                     else -> SettingsScreen(
                         units = displayUnits,
                         onUnitsChange = { updated ->
@@ -329,6 +365,20 @@ private fun MyGymApp() {
                         },
                         onBackup = { backupLauncher.launch("mygym-backup-${System.currentTimeMillis()}.zip") },
                         onRestore = { restoreLauncher.launch(arrayOf("application/zip", "application/octet-stream")) },
+                        corosConnected = corosConnected,
+                        onConnectCoros = {
+                            scope.launch {
+                                runCatching {
+                                    val auth = CorosAuthManager.startLogin(context)
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(auth.authorizationUrl)))
+                                    CorosAuthManager.finishLogin(context)
+                                    corosConnected = true
+                                    if (Build.VERSION.SDK_INT >= 33) notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    message = "Аккаунт COROS успешно подключён"
+                                }.onFailure { message = "Не удалось подключить COROS: ${it.message}" }
+                            }
+                        },
+                        onDisconnectCoros = { CorosSyncWorker.cancel(context); CorosAuthManager.disconnect(context); corosConnected = false }
                      )
                 }
             }
@@ -374,7 +424,7 @@ private fun MyGymApp() {
         scope.launch { dao.upsertMetric(ProfileMetricEntity(metricKey = key, value = value, unit = unit, effectiveAt = System.currentTimeMillis())); showMetric = false }
     })
     message?.let { msg ->
-        AlertDialog(onDismissRequest = { message = null }, title = { Text("My Gym") }, text = { Text(msg) }, confirmButton = { TextButton(onClick = { message = null }) { Text("ОК") } })
+        AlertDialog(onDismissRequest = { message = null }, title = { Text("My Gym") }, text = { Text(msg, modifier = Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) }, confirmButton = { TextButton(onClick = { message = null }) { Text("ОК") } })
     }
         }
 }
@@ -576,7 +626,7 @@ private fun WorkoutsScreen(workouts: List<WorkoutEntity>, filter: String, onFilt
                             Column(Modifier.padding(16.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(w.sport, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                                    Text(if (w.source.contains("FIT")) "FIT" else "Ручная", color = Green, style = MaterialTheme.typography.labelSmall)
+                                    Text(when { w.source.equals("COROS", ignoreCase = true) -> "COROS"; w.source.contains("FIT", ignoreCase = true) -> "FIT"; w.isManual -> "Ручная"; else -> w.source }, color = Green, style = MaterialTheme.typography.labelSmall)
                                 }
                                 Text(
                                     DateTimeFormatter.ofPattern("dd.MM.yyyy · HH:mm").withZone(zone).format(Instant.ofEpochMilli(w.startTime)),
@@ -778,7 +828,10 @@ private fun ExercisesScreen(exercises: List<ExerciseEntity>, workouts: List<Work
 }
 
 @Composable
-private fun ProfileScreen(metrics: List<ProfileMetricEntity>, onAdd: () -> Unit) {
+private fun ProfileScreen(
+    metrics: List<ProfileMetricEntity>,
+    onAdd: () -> Unit,
+) {
     val units = LocalDisplayUnits.current
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
@@ -818,6 +871,9 @@ private fun SettingsScreen(
     onUnitsChange: (DisplayUnits) -> Unit,
     onBackup: () -> Unit,
     onRestore: () -> Unit,
+    corosConnected: Boolean,
+    onConnectCoros: () -> Unit,
+    onDisconnectCoros: () -> Unit
  ) {
     var confirmRestore by remember { mutableStateOf(false) }
       LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -837,6 +893,19 @@ private fun SettingsScreen(
                     UnitRow("Дистанция", units.distance, listOf("км", "мили")) { onUnitsChange(units.copy(distance = it)) }
                     UnitRow("Вес", units.weight, listOf("кг", "фунты")) { onUnitsChange(units.copy(weight = it)) }
                     UnitRow("Плавание", units.pool, listOf("м", "ярды")) { onUnitsChange(units.copy(pool = it)) }
+                }
+            }
+        }
+        item {
+            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("COROS", fontWeight = FontWeight.Bold)
+                    Text(if (corosConnected) "Аккаунт подключён" else "Подключи аккаунт для синхронизации тренировок", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    if (corosConnected) {
+                        OutlinedButton(onClick = onDisconnectCoros, modifier = Modifier.fillMaxWidth()) { Text("Отключить COROS") }
+                    } else {
+                        Button(onClick = onConnectCoros, modifier = Modifier.fillMaxWidth()) { Text("Подключить COROS") }
+                    }
                 }
             }
         }
