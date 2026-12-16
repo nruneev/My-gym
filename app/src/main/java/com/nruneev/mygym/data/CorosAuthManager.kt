@@ -152,8 +152,6 @@ object CorosAuthManager {
             .put("params", JSONObject().put("protocolVersion", "2025-06-18").put("capabilities", JSONObject())
                 .put("clientInfo", JSONObject().put("name", "Rigeqy").put("version", "1.0.0")))
         request(mcpUrl, "application/json", initialize.toString().toByteArray(), headers = headers)
-        val call = JSONObject().put("jsonrpc", "2.0").put("id", 2).put("method", "tools/call")
-            .put("params", JSONObject().put("name", tool).put("arguments", arguments))
         val response = request(mcpUrl, "application/json", call.toString().toByteArray(), headers = headers)
         response.optJSONObject("result") ?: error(response.optJSONObject("error")?.optString("message") ?: "COROS MCP не вернул результат.")
     }
