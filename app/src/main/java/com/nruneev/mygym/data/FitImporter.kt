@@ -2,6 +2,7 @@ package com.nruneev.mygym.data
 
 import android.content.Context
 import android.net.Uri
+import java.io.ByteArrayInputStream
 import com.garmin.fit.Decode
 import com.garmin.fit.Mesg
 import com.garmin.fit.MesgBroadcaster
@@ -13,6 +14,14 @@ data class ParsedFit(val workout: WorkoutEntity, val samples: List<WorkoutSample
 
 object FitImporter {
     fun parse(context: Context, uri: Uri): ParsedFit {
+        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            ?: error("Не удалось открыть FIT-файл")
+        return parse(bytes, uri.lastPathSegment)
+    }
+
+    /** Parses FIT data received from any source without persisting the original bytes. */
+    fun parse(bytes: ByteArray, sourceKey: String? = null): ParsedFit {
+        require(bytes.isNotEmpty()) { "FIT-файл пуст" }
         val records = mutableListOf<WorkoutSampleEntity>()
         var startTime: Long? = null
         var durationSeconds = 0L
@@ -98,12 +107,10 @@ object FitImporter {
                 }
             }
         })
-        context.contentResolver.openInputStream(uri).use { input ->
-            requireNotNull(input) { "Не удалось открыть FIT-файл" }
+        ByteArrayInputStream(bytes).use { input ->
             require(Decode().checkFileIntegrity(input)) { "FIT-файл не прошёл проверку целостности" }
         }
-        context.contentResolver.openInputStream(uri).use { input ->
-            requireNotNull(input) { "Не удалось повторно открыть FIT-файл" }
+        ByteArrayInputStream(bytes).use { input ->
             decoder.read(input, broadcaster, broadcaster)
         }
 
@@ -130,7 +137,7 @@ object FitImporter {
             maxPower = maxPower ?: samples.mapNotNull { it.power }.maxOrNull(),
             avgCadence = samples.mapNotNull { it.cadence }.takeIf { it.isNotEmpty() }?.average()?.toInt(),
             source = "FIT",
-            sourceKey = uri.lastPathSegment,
+            sourceKey = sourceKey,
             isManual = false
         )
         return ParsedFit(workout, samples, if (records.isEmpty()) listOf("В FIT нет временных записей.") else emptyList())
