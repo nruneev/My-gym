@@ -22,7 +22,7 @@ data class CorosSyncResult(
 object CorosSyncManager {
     private val dateFormat = DateTimeFormatter.ofPattern("yyyyMMdd")
 
-    suspend fun syncLastMonth(context: Context, dao: WorkoutDao): CorosSyncResult = withContext(Dispatchers.IO) {
+    suspend fun syncLastMonth(context: Context, dao: WorkoutDao, daysBack: Long = 29): CorosSyncResult = withContext(Dispatchers.IO) {
         val log = mutableListOf<String>()
         var toolNames = "не удалось получить"
         runCatching {
@@ -39,7 +39,7 @@ object CorosSyncManager {
         log += "Доступные инструменты: $toolNames"
 
         val today = LocalDate.now(ZoneId.systemDefault())
-        val firstDay = today.minusDays(29)
+        val firstDay = today.minusDays(daysBack.coerceAtLeast(1))
         val urls = linkedSetOf<String>()
         var successfulDateCalls = 0
         var failedDateCalls = 0
