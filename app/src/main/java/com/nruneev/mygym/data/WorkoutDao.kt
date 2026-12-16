@@ -15,6 +15,25 @@ interface WorkoutDao {
     @Query("SELECT * FROM workouts WHERE id = :id LIMIT 1")
     suspend fun getWorkout(id: String): WorkoutEntity?
 
+    @Query("SELECT * FROM workouts WHERE source = :source AND sourceKey = :sourceKey LIMIT 1")
+    suspend fun getWorkoutBySourceKey(source: String, sourceKey: String): WorkoutEntity?
+
+    @Query("""
+        SELECT * FROM workouts
+        WHERE ABS(startTime - :startTime) <= :timeToleranceMs
+          AND (sport = :sport OR sport = 'Другое')
+          AND ABS(durationSeconds - :durationSeconds) <= :durationToleranceSeconds
+        ORDER BY ABS(startTime - :startTime)
+        LIMIT 1
+    """)
+    suspend fun findPotentialDuplicate(
+        startTime: Long,
+        sport: String,
+        durationSeconds: Long,
+        timeToleranceMs: Long = 300000L,
+        durationToleranceSeconds: Long = 900L
+    ): WorkoutEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertWorkout(workout: WorkoutEntity)
 
