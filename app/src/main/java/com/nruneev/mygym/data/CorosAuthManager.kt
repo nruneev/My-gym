@@ -41,6 +41,7 @@ object CorosAuthManager {
         val discovery = request("https://mcp.coros.com/.well-known/openid-configuration", "application/json", ByteArray(0), "GET")
         issuer = discovery.optString("issuer").takeIf { it.startsWith("https://") } ?: "https://mcp.coros.com"
         mcpUrl = "${issuer}/mcp"
+        save(context, "issuer", issuer)
         val registration = postJson("$issuer/connect/register", JSONObject()
             .put("client_name", CLIENT_NAME)
             .put("redirect_uris", org.json.JSONArray().put(REDIRECT_URI))
@@ -116,6 +117,38 @@ object CorosAuthManager {
         clearPending(context)
     }
 
+
+    suspend fun validAccessToken(context: Context): String = withContext(Dispatchers.IO) {
+        issuer = load(context, "issuer") ?: issuer
+        mcpUrl = "${issuer}/mcp"
+        val expiry = load(context, "token_expiry")?.toLongOrNull() ?: 0L
+        val now = System.currentTimeMillis() / 1000
+        if (expiry > now + 60) return@withContext requireNotNull(load(context, "access_token"))
+        val refresh = requireNotNull(load(context, "refresh_token")) { "Аккаунт COROS не подключён." }
+        val payload = postForm("${issuer}/oauth2/token", mapOf(
+            "grant_type" to "refresh_token",
+            "client_id" to requireNotNull(load(context, "client_id")) { "Не найден OAuth client_id. Переподключи COROS." },
+            "refresh_token" to refresh
+        ))
+        save(context, "access_token", payload.getString("access_token"))
+        payload.optString("refresh_token").takeIf { it.isNotBlank() }?.let { save(context, "refresh_token", it) }
+        save(context, "token_expiry", (now + payload.optLong("expires_in", 3600)).toString())
+        payload.getString("access_token")
+    }
+
+    suspend fun callTool(context: Context, tool: String, arguments: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+        val token = validAccessToken(context)
+        val headers = mapOf("Authorization" to "Bearer ${token}", "Accept" to "application/json, text/event-stream")
+        val initialize = JSONObject().put("jsonrpc", "2.0").put("id", 1).put("method", "initialize")
+            .put("params", JSONObject().put("protocolVersion", "2025-06-18").put("capabilities", JSONObject())
+                .put("clientInfo", JSONObject().put("name", "Rigeqy").put("version", "1.0.0")))
+        request(mcpUrl, "application/json", initialize.toString().toByteArray(), headers = headers)
+        val call = JSONObject().put("jsonrpc", "2.0").put("id", 2).put("method", "tools/call")
+            .put("params", JSONObject().put("name", tool).put("arguments", arguments))
+        val response = request(mcpUrl, "application/json", call.toString().toByteArray(), headers = headers)
+        response.optJSONObject("result") ?: error(response.optJSONObject("error")?.optString("message") ?: "COROS MCP не вернул результат.")
+    }
+
     fun isConnected(context: Context): Boolean = !load(context, "refresh_token").isNullOrBlank()
     fun disconnect(context: Context) { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply() }
     private fun clearPending(context: Context) {
@@ -141,7 +174,7 @@ object CorosAuthManager {
     private fun request(endpoint: String, contentType: String, body: ByteArray, method: String = "POST", headers: Map<String, String> = emptyMap()): JSONObject {
         val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = method; connectTimeout = 15000; readTimeout = 20000
-            setRequestProperty("Accept", "application/json")
+            setRequestProperty("Accept", "application/json, text/event-stream")
             headers.forEach { (k, v) -> setRequestProperty(k, v) }
             if (body.isNotEmpty()) { doOutput = true; setRequestProperty("Content-Type", contentType) }
         }
