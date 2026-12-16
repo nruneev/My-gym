@@ -5,6 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -16,85 +17,73 @@ data class CorosSyncResult(val imported: Int, val alreadyPresent: Int, val unava
 object CorosSyncManager {
     private val dateFormat = DateTimeFormatter.ofPattern("yyyyMMdd")
 
+    /**
+     * COROS renders querySportRecords as human-readable text (for example
+     * "Sport(9807) — 2026-10-03"), not as activity JSON objects. Query FIT
+     * download URLs directly by date instead, which avoids trying to infer
+     * labelId/sportType from that presentation text.
+     */
     suspend fun syncLastMonth(context: Context, dao: WorkoutDao): CorosSyncResult = withContext(Dispatchers.IO) {
         val today = LocalDate.now(ZoneId.systemDefault())
         val firstDay = today.minusDays(29)
-        val activities = mutableListOf<JSONObject>()
+        val urls = linkedSetOf<String>()
         var cursor = firstDay
+
         while (!cursor.isAfter(today)) {
-            // Daily windows avoid the per-call 20-record cap truncating a busy week.
-            val result = CorosAuthManager.callTool(context, "querySportRecords", JSONObject()
-                .put("startDate", cursor.format(dateFormat))
-                .put("endDate", cursor.format(dateFormat))
-                .put("limit", 20))
-            activities += extractActivityObjects(result)
+            val date = cursor.format(dateFormat)
+            val result = CorosAuthManager.callTool(
+                context,
+                "queryActivityFitFileDownloadUrls",
+                JSONObject()
+                    .put("startDate", date)
+                    .put("endDate", date)
+                    .put("limit", 10)
+            )
+            urls += extractUrls(result)
             cursor = cursor.plusDays(1)
         }
 
-        val unique = activities.distinctBy { it.optString("labelId") }
-            .filter { it.optString("labelId").isNotBlank() }
         var imported = 0
         var alreadyPresent = 0
         var unavailable = 0
 
-        for (activity in unique) {
-            val labelId = activity.optString("labelId")
-            val sportType = activity.optInt("sportType", -1)
-            if (sportType < 0) { unavailable++; continue }
-            if (dao.getWorkoutBySourceKey("COROS", labelId) != null) {
-                alreadyPresent++
-                continue
-            }
-            val linksResult = CorosAuthManager.callTool(context, "queryActivityFitFileDownloadUrls",
-                JSONObject().put("labelId", labelId).put("sportType", sportType).put("limit", 1))
-            val url = extractUrls(linksResult).firstOrNull()
-            if (url == null) { unavailable++; continue }
-            val bytes = download(url)
-            val parsed = FitImporter.parse(bytes, labelId)
-            val duplicate = dao.findPotentialDuplicate(
-                startTime = parsed.workout.startTime,
-                sport = parsed.workout.sport,
-                durationSeconds = parsed.workout.durationSeconds
-            )
-            if (duplicate != null) {
-                alreadyPresent++
-                continue
-            }
-            dao.upsertWorkout(parsed.workout.copy(source = "COROS", sourceKey = labelId, isManual = false))
-            if (parsed.samples.isNotEmpty()) dao.upsertSamples(parsed.samples)
-            imported++
-        }
-        CorosSyncResult(imported, alreadyPresent, unavailable)
-    }
+        for (url in urls) {
+            try {
+                val bytes = download(url)
+                val parsed = FitImporter.parse(bytes, stableSourceKey(url))
+                val sourceKey = "coros_${parsed.workout.startTime}_${parsed.workout.sport}"
+                if (dao.getWorkoutBySourceKey("COROS", sourceKey) != null) {
+                    alreadyPresent++
+                    continue
+                }
 
-    private fun extractActivityObjects(result: JSONObject): List<JSONObject> {
-        val found = mutableListOf<JSONObject>()
-        fun walk(value: Any?) {
-            when (value) {
-                is JSONObject -> {
-                    if (value.has("labelId") && (value.has("sportType") || value.has("sportTypeCode"))) found += value
-                    val keys = value.keys()
-                    while (keys.hasNext()) walk(value.opt(keys.next()))
+                val duplicate = dao.findPotentialDuplicate(
+                    startTime = parsed.workout.startTime,
+                    sport = parsed.workout.sport,
+                    durationSeconds = parsed.workout.durationSeconds
+                )
+                if (duplicate != null) {
+                    alreadyPresent++
+                    continue
                 }
-                is JSONArray -> for (i in 0 until value.length()) walk(value.opt(i))
-                is String -> {
-                    val trimmed = value.trim()
-                    if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
-                        runCatching { walk(if (trimmed.startsWith("{")) JSONObject(trimmed) else JSONArray(trimmed)) }
-                    } else {
-                        Regex("\\{[^{}]*\\}").findAll(trimmed).forEach { match ->
-                            runCatching { walk(JSONObject(match.value)) }
-                        }
-                    }
-                }
+
+                dao.upsertWorkout(
+                    parsed.workout.copy(source = "COROS", sourceKey = sourceKey, isManual = false)
+                )
+                if (parsed.samples.isNotEmpty()) dao.upsertSamples(parsed.samples)
+                imported++
+            } catch (_: Exception) {
+                // A single unavailable/expired FIT link must not abort the whole sync.
+                unavailable++
             }
         }
-        walk(result)
-        return found
+
+        CorosSyncResult(imported, alreadyPresent, unavailable)
     }
 
     private fun extractUrls(result: JSONObject): List<String> {
         val textParts = mutableListOf<String>()
+
         fun walk(value: Any?) {
             when (value) {
                 is JSONObject -> {
@@ -105,9 +94,21 @@ object CorosSyncManager {
                 is String -> textParts += value
             }
         }
+
         walk(result)
-        return textParts.flatMap { Regex("https?://[^\\s\\\"<>]+").findAll(it).map { m -> m.value.trimEnd(',', '.', ')', ']') }.toList() }
-            .distinct()
+        return textParts.flatMap { text ->
+            Regex("""https?://[^\s"<>]+""").findAll(text)
+                .map { it.value.trimEnd(',', '.', ')', ']') }
+                .toList()
+        }.distinct()
+    }
+
+    private fun stableSourceKey(url: String): String {
+        // Signed query parameters can change, so hash only the URL path.
+        val path = runCatching { URL(url).path }.getOrDefault(url.substringBefore('?'))
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(path.toByteArray(Charsets.UTF_8))
+        return digest.take(12).joinToString("") { "%02x".format(it) }
     }
 
     private fun download(url: String): ByteArray {
