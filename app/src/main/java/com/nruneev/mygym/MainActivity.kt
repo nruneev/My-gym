@@ -337,23 +337,7 @@ private fun MyGymApp() {
                     tab == 0 -> StatisticsScreen(workouts, selectedMonth, { selectedMonth = selectedMonth.minusMonths(1) }, { selectedMonth = selectedMonth.plusMonths(1) })
                     tab == 1 -> WorkoutsScreen(workouts, filterSport, { filterSport = it }, onOpen = { selectedWorkout = it }, onImport = { importLauncher.launch(arrayOf("application/octet-stream", "application/vnd.ant.fit", "*/*")) }, onAdd = { showAddWorkout = true })
                     tab == 2 -> ExercisesScreen(exercises, workouts, onAdd = { showAddExercise = true })
-                    tab == 3 -> ProfileScreen(
-                        metrics = metrics,
-                        onAdd = { showMetric = true },
-                        corosConnected = corosConnected,
-                        onConnectCoros = {
-                            scope.launch {
-                                runCatching {
-                                    val auth = CorosAuthManager.startLogin(context)
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(auth.authorizationUrl)))
-                                }.onFailure { message = "Не удалось начать подключение COROS: ${it.message}" }
-                            }
-                        },
-                        onDisconnectCoros = {
-                            CorosAuthManager.disconnect(context)
-                            corosConnected = false
-                        }
-                    )
+                    tab == 3 -> ProfileScreen(metrics = metrics, onAdd = { showMetric = true })
                     else -> SettingsScreen(
                         units = displayUnits,
                         onUnitsChange = { updated ->
@@ -868,9 +852,6 @@ private fun SettingsScreen(
     onUnitsChange: (DisplayUnits) -> Unit,
     onBackup: () -> Unit,
     onRestore: () -> Unit,
-    corosConnected: Boolean,
-    onConnectCoros: () -> Unit,
-    onDisconnectCoros: () -> Unit
  ) {
     var confirmRestore by remember { mutableStateOf(false) }
       LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
