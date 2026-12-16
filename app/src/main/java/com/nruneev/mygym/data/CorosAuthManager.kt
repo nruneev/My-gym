@@ -38,7 +38,7 @@ object CorosAuthManager {
         // Resolve the account region using COROS official OpenID gateway discovery.
         val discovery = request("https://mcp.coros.com/.well-known/openid-configuration", "application/json", ByteArray(0), "GET")
         issuer = discovery.optString("issuer").takeIf { it.startsWith("https://") } ?: "https://mcp.coros.com"
-        mcpUrl = "$" + "issuer/mcp"
+        mcpUrl = "${issuer}/mcp"
         val registration = postJson("$issuer/connect/register", JSONObject()
             .put("client_name", CLIENT_NAME)
             .put("redirect_uris", org.json.JSONArray().put(REDIRECT_URI))
@@ -53,7 +53,7 @@ object CorosAuthManager {
             Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP
         )
         val state = randomVerifier()
-        val authorizeUrl = "$ISSUER/oauth2/authorize?" + listOf(
+        val authorizeUrl = "${issuer}/oauth2/authorize?" + listOf(
             "client_id" to clientId, "redirect_uri" to REDIRECT_URI,
             "response_type" to "code", "scope" to "openid offline_access mcp.tools",
             "code_challenge" to challenge, "code_challenge_method" to "S256",
