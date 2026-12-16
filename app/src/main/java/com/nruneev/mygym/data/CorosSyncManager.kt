@@ -121,6 +121,10 @@ object CorosSyncManager {
                 downloaded++
                 val parsed = FitImporter.parse(bytes, stableSourceKey(url))
                 val sourceKey = "coros_${parsed.workout.startTime}_${parsed.workout.sport}"
+                if (dao.isCorosWorkoutDeleted(sourceKey)) {
+                    alreadyPresent++
+                    continue
+                }
                 if (dao.getWorkoutBySourceKey("COROS", sourceKey) != null) {
                     alreadyPresent++
                     continue
