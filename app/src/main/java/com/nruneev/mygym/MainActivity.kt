@@ -805,7 +805,7 @@ private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, onMessage: (
                 "${currentWorkout.sport} · " +
                     DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(ZoneId.systemDefault())
                         .format(Instant.ofEpochMilli(currentWorkout.startTime)) +
-                    "\\nБудут удалены все данные тренировки, включая графики и подходы. Это действие нельзя отменить."
+                    "\nБудут удалены все данные тренировки, включая графики и подходы. Это действие нельзя отменить."
             )
         },
         confirmButton = {
