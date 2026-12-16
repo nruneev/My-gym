@@ -325,7 +325,8 @@ private fun MyGymApp() {
                                 runCatching { CorosSyncManager.syncLastMonth(context, dao) }
                                     .onSuccess { result ->
                                         message = "COROS: добавлено ${result.imported}, уже было ${result.alreadyPresent}" +
-                                            if (result.unavailable > 0) ", недоступно FIT: ${result.unavailable}" else ""
+                                            (if (result.unavailable > 0) ", недоступно FIT: ${result.unavailable}" else "") +
+                                            "\n\nДИАГНОСТИКА\n${result.diagnostics}"
                                     }
                                     .onFailure { message = "Ошибка синхронизации COROS: ${it.message}" }
                                 corosSyncing = false
