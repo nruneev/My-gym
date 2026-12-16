@@ -7,6 +7,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -20,13 +21,13 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/**
- * COROS OAuth client. Tokens and the temporary PKCE verifier are encrypted with
- * an Android Keystore AES-GCM key and never written to logs.
- */
+/** COROS OAuth device-login flow. Secrets are encrypted with Android Keystore. */
 object CorosAuthManager {
     private const val ISSUER = "https://mcpeu.coros.com"
-    private const val REDIRECT_URI = "com.nruneev.mygym:/oauth2redirect"
+    private const val MCP_URL = "https://mcpeu.coros.com/mcp"
+    // COROS DCR currently expects a loopback redirect; the CLI login-session flow
+    // completes the OAuth exchange in-app without requiring a local HTTP server.
+    private const val REDIRECT_URI = "http://127.0.0.1:43123/callback"
     private const val PREFS = "coros_secure"
     private const val KEY_ALIAS = "rigeqy_coros_oauth_v1"
     private const val CLIENT_NAME = "Rigeqy Android"
@@ -48,124 +49,114 @@ object CorosAuthManager {
             Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP
         )
         val state = randomVerifier()
+        val authorizeUrl = "$ISSUER/oauth2/authorize?" + listOf(
+            "client_id" to clientId, "redirect_uri" to REDIRECT_URI,
+            "response_type" to "code", "scope" to "openid offline_access mcp.tools",
+            "code_challenge" to challenge, "code_challenge_method" to "S256",
+            "resource" to MCP_URL, "state" to state
+        ).joinToString("&") { "${enc(it.first)}=${enc(it.second)}" }
+        val session = postJson("$ISSUER/api/v1/cli/login-sessions", JSONObject().put("clientId", clientId))
         save(context, "client_id", clientId)
         save(context, "pkce_verifier", verifier)
         save(context, "oauth_state", state)
-        val query = listOf(
-            "client_id" to clientId,
-            "redirect_uri" to REDIRECT_URI,
-            "response_type" to "code",
-            "scope" to "openid offline_access mcp.tools",
-            "code_challenge" to challenge,
-            "code_challenge_method" to "S256",
-            "state" to state
-        ).joinToString("&") { (k, v) -> "${enc(k)}=${enc(v)}" }
-        AuthStart("$ISSUER/oauth2/authorize?$query")
+        save(context, "authorize_url", authorizeUrl)
+        save(context, "session_id", session.getString("sessionId"))
+        save(context, "poll_token", session.getString("pollToken"))
+        AuthStart(session.getString("loginUrl"))
     }
 
-    suspend fun handleCallback(context: Context, intent: Intent): Boolean = withContext(Dispatchers.IO) {
-        val uri = intent.data ?: return@withContext false
-        if (uri.scheme != "com.nruneev.mygym" || uri.host != null && uri.host != "oauth2redirect") return@withContext false
-        val error = uri.getQueryParameter("error")
-        if (error != null) {
-            clearPending(context)
-            throw IllegalStateException("COROS не завершил авторизацию: $error")
+    suspend fun finishLogin(context: Context) = withContext(Dispatchers.IO) {
+        val sessionId = requireNotNull(load(context, "session_id")) { "Не найдена сессия COROS. Начни подключение заново." }
+        val pollToken = requireNotNull(load(context, "poll_token"))
+        val deadline = System.currentTimeMillis() + 5 * 60 * 1000
+        var ticket: String? = null
+        while (System.currentTimeMillis() < deadline) {
+            val response = request("$ISSUER/api/v1/cli/login-sessions/$sessionId/claim", "application/json", ByteArray(0), "POST", mapOf("X-Poll-Token" to pollToken))
+            when (response.optString("status")) {
+                "authorized" -> { ticket = response.getString("loginTicket"); break }
+                "pending" -> delay(2500)
+                "failed", "expired", "claimed" -> error("COROS: ${response.optString("errorCode", response.optString("status"))}")
+                else -> error("Неожиданный ответ COROS при проверке авторизации.")
+            }
         }
-        val returnedState = uri.getQueryParameter("state")
-        require(returnedState == load(context, "oauth_state")) { "Не удалось проверить ответ авторизации COROS (state)." }
+        val loginTicket = ticket ?: error("Время ожидания авторизации COROS истекло. Попробуй ещё раз.")
+        val authorizeUrl = requireNotNull(load(context, "authorize_url")) + "&login_ticket=" + enc(loginTicket)
+        val callback = getRedirect(authorizeUrl)
+        val uri = Uri.parse(callback)
+        require(uri.getQueryParameter("state") == load(context, "oauth_state")) { "Не удалось проверить ответ авторизации COROS (state)." }
         val code = requireNotNull(uri.getQueryParameter("code")) { "COROS не вернул код авторизации." }
         val payload = postForm("$ISSUER/oauth2/token", mapOf(
-            "grant_type" to "authorization_code",
-            "client_id" to requireNotNull(load(context, "client_id")),
-            "code" to code,
-            "redirect_uri" to REDIRECT_URI,
+            "grant_type" to "authorization_code", "client_id" to requireNotNull(load(context, "client_id")),
+            "code" to code, "redirect_uri" to REDIRECT_URI,
             "code_verifier" to requireNotNull(load(context, "pkce_verifier"))
         ))
         require(payload.has("access_token") && payload.has("refresh_token")) { "COROS не вернул токены доступа." }
         save(context, "access_token", payload.getString("access_token"))
         save(context, "refresh_token", payload.getString("refresh_token"))
-        save(context, "token_expiry", (System.currentTimeMillis() / 1000 + payload.optLong("expires_in", 2592000)).toString())
+        save(context, "token_expiry", (System.currentTimeMillis() / 1000 + payload.optLong("expires_in", 3600)).toString())
         clearPending(context)
-        true
     }
 
     fun isConnected(context: Context): Boolean = !load(context, "refresh_token").isNullOrBlank()
-
-    fun disconnect(context: Context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
-    }
-
+    fun disconnect(context: Context) { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply() }
     private fun clearPending(context: Context) {
-        listOf("client_id", "pkce_verifier", "oauth_state").forEach { remove(context, it) }
+        listOf("client_id", "pkce_verifier", "oauth_state", "authorize_url", "session_id", "poll_token").forEach { remove(context, it) }
     }
-
-    private fun randomVerifier(): String = Base64.encodeToString(
-        ByteArray(32).also { SecureRandom().nextBytes(it) },
-        Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP
-    )
-
+    private fun randomVerifier() = Base64.encodeToString(ByteArray(32).also { SecureRandom().nextBytes(it) }, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
     private fun enc(value: String) = URLEncoder.encode(value, "UTF-8")
+    private fun postJson(endpoint: String, body: JSONObject) = request(endpoint, "application/json", body.toString().toByteArray())
+    private fun postForm(endpoint: String, fields: Map<String, String>) = request(endpoint, "application/x-www-form-urlencoded", fields.entries.joinToString("&") { "${enc(it.key)}=${enc(it.value)}" }.toByteArray())
 
-    private fun postJson(endpoint: String, body: JSONObject): JSONObject =
-        request(endpoint, "application/json", body.toString().toByteArray())
-
-    private fun postForm(endpoint: String, fields: Map<String, String>): JSONObject =
-        request(endpoint, "application/x-www-form-urlencoded",
-            fields.entries.joinToString("&") { "${enc(it.key)}=${enc(it.value)}" }.toByteArray())
-
-    private fun request(endpoint: String, contentType: String, body: ByteArray): JSONObject {
+    private fun getRedirect(endpoint: String): String {
         val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            connectTimeout = 15000
-            readTimeout = 20000
-            doOutput = true
-            setRequestProperty("Content-Type", contentType)
-            setRequestProperty("Accept", "application/json")
+            requestMethod = "GET"; instanceFollowRedirects = false; connectTimeout = 15000; readTimeout = 20000
         }
         return try {
-            connection.outputStream.use { it.write(body) }
-            val stream = if (connection.responseCode in 200..299) connection.inputStream else connection.errorStream
-            val response = stream.bufferedReader().use { it.readText() }
-            if (connection.responseCode !in 200..299) error("COROS вернул HTTP ${connection.responseCode}.")
-            JSONObject(response)
-        } finally {
-            connection.disconnect()
+            val code = connection.responseCode
+            val location = connection.getHeaderField("Location")
+            require(code in 300..399 && !location.isNullOrBlank()) { "COROS не вернул адрес завершения OAuth (HTTP $code)." }
+            location
+        } finally { connection.disconnect() }
+    }
+
+    private fun request(endpoint: String, contentType: String, body: ByteArray, method: String = "POST", headers: Map<String, String> = emptyMap()): JSONObject {
+        val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            requestMethod = method; connectTimeout = 15000; readTimeout = 20000
+            setRequestProperty("Accept", "application/json")
+            headers.forEach { (k, v) -> setRequestProperty(k, v) }
+            if (body.isNotEmpty()) { doOutput = true; setRequestProperty("Content-Type", contentType) }
         }
+        return try {
+            if (body.isNotEmpty()) connection.outputStream.use { it.write(body) }
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) error("COROS вернул HTTP $code: ${response.take(500)}")
+            if (response.isBlank()) JSONObject() else JSONObject(response)
+        } finally { connection.disconnect() }
     }
 
     private fun secretKey(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (store.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-        generator.init(KeyGenParameterSpec.Builder(
-            KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
-        ).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+        generator.init(KeyGenParameterSpec.Builder(KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
             .setRandomizedEncryptionRequired(true).build())
         return generator.generateKey()
     }
-
     private fun save(context: Context, name: String, value: String) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, secretKey()) }
         val packed = cipher.iv + cipher.doFinal(value.toByteArray(Charsets.UTF_8))
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString(name, Base64.encodeToString(packed, Base64.NO_WRAP)).apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(name, Base64.encodeToString(packed, Base64.NO_WRAP)).apply()
     }
-
     private fun load(context: Context, name: String): String? {
         val encoded = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(name, null) ?: return null
         return runCatching {
             val packed = Base64.decode(encoded, Base64.NO_WRAP)
-            val iv = packed.copyOfRange(0, 12)
-            val encrypted = packed.copyOfRange(12, packed.size)
-            Cipher.getInstance("AES/GCM/NoPadding").run {
-                init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, iv))
-                String(doFinal(encrypted), Charsets.UTF_8)
-            }
+            val iv = packed.copyOfRange(0, 12); val encrypted = packed.copyOfRange(12, packed.size)
+            Cipher.getInstance("AES/GCM/NoPadding").run { init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, iv)); String(doFinal(encrypted), Charsets.UTF_8) }
         }.getOrNull()
     }
-
-    private fun remove(context: Context, name: String) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(name).apply()
-    }
+    private fun remove(context: Context, name: String) { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(name).apply() }
 }
