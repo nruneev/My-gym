@@ -136,7 +136,16 @@ object CorosAuthManager {
         payload.getString("access_token")
     }
 
-    suspend fun listTools(context: Context): JSONObject = withContext(Dispatchers.IO) {\n        callMcp(context, JSONObject().put("jsonrpc", "2.0").put("id", 3).put("method", "tools/list").put("params", JSONObject()))\n    }\n\n    suspend fun callTool(context: Context, tool: String, arguments: JSONObject): JSONObject = withContext(Dispatchers.IO) {\n        callMcp(context, JSONObject().put("jsonrpc", "2.0").put("id", 2).put("method", "tools/call")\n            .put("params", JSONObject().put("name", tool).put("arguments", arguments)))\n    }\n\n    private suspend fun callMcp(context: Context, call: JSONObject): JSONObject {
+    suspend fun listTools(context: Context): JSONObject = withContext(Dispatchers.IO) {
+        callMcp(context, JSONObject().put("jsonrpc", "2.0").put("id", 3).put("method", "tools/list").put("params", JSONObject()))
+    }
+
+    suspend fun callTool(context: Context, tool: String, arguments: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+        callMcp(context, JSONObject().put("jsonrpc", "2.0").put("id", 2).put("method", "tools/call")
+            .put("params", JSONObject().put("name", tool).put("arguments", arguments)))
+    }
+
+    private suspend fun callMcp(context: Context, call: JSONObject): JSONObject {
         val token = validAccessToken(context)
         val headers = mapOf("Authorization" to "Bearer ${token}", "Accept" to "application/json, text/event-stream")
         val initialize = JSONObject().put("jsonrpc", "2.0").put("id", 1).put("method", "initialize")
