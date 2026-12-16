@@ -851,16 +851,6 @@ private fun SettingsScreen(
         item {
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Column(Modifier.padding(16.dp)) {
-                    Text("COROS", fontWeight = FontWeight.Bold)
-                    Text(if (corosConnected) "Аккаунт подключён" else "Подключи аккаунт для синхронизации тренировок", color = Muted, style = MaterialTheme.typography.bodySmall)
-                    if (corosConnected) OutlinedButton(onClick = onDisconnectCoros) { Text("Отключить COROS") }
-                    else Button(onClick = onConnectCoros) { Text("Подключить COROS") }
-                }
-            }
-        }
-        item {
-            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
-                Column(Modifier.padding(16.dp)) {
                     Text("Резервное копирование", fontWeight = FontWeight.Bold)
                     Button(onClick = onBackup, modifier = Modifier.fillMaxWidth()) { Text("Создать копию ZIP") }
                     OutlinedButton(onClick = { confirmRestore = true }, modifier = Modifier.fillMaxWidth()) { Text("Восстановить из ZIP") }
@@ -874,6 +864,19 @@ private fun SettingsScreen(
                     UnitRow("Дистанция", units.distance, listOf("км", "мили")) { onUnitsChange(units.copy(distance = it)) }
                     UnitRow("Вес", units.weight, listOf("кг", "фунты")) { onUnitsChange(units.copy(weight = it)) }
                     UnitRow("Плавание", units.pool, listOf("м", "ярды")) { onUnitsChange(units.copy(pool = it)) }
+                }
+            }
+        }
+        item {
+            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("COROS", fontWeight = FontWeight.Bold)
+                    Text(if (corosConnected) "Аккаунт подключён" else "Подключи аккаунт для синхронизации тренировок", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    if (corosConnected) {
+                        OutlinedButton(onClick = onDisconnectCoros, modifier = Modifier.fillMaxWidth()) { Text("Отключить COROS") }
+                    } else {
+                        Button(onClick = onConnectCoros, modifier = Modifier.fillMaxWidth()) { Text("Подключить COROS") }
+                    }
                 }
             }
         }
