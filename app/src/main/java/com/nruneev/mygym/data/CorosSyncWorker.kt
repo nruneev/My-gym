@@ -68,7 +68,7 @@ class CorosSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
         private const val UNIQUE_WORK = "coros_daily_sync"
 
         fun schedule(context: Context) {
-            if (BuildConfig.DEBUG || !CorosAuthManager.isConnected(context)) return
+            if (!CorosAuthManager.isConnected(context)) return
             val request = PeriodicWorkRequestBuilder<CorosSyncWorker>(24, TimeUnit.HOURS)
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .setInitialDelay(15, TimeUnit.MINUTES)
