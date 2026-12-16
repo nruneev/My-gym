@@ -2,7 +2,7 @@ name: Rigeqy signed release
 on:
   push:
     branches:
-      - "release/rigeqy-first-release"
+      - "release/rigeqy-1.0.2"
     tags:
       - "v*"
 permissions:
@@ -43,11 +43,9 @@ jobs:
           path: Rigeqy.apk
           if-no-files-found: error
       - name: Publish direct APK download
-        if: github.ref == 'refs/heads/release/rigeqy-first-release'
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: Rigeqy.apk
-          tag_name: v1.0.1
-          target_commitish: release/rigeqy-first-release
-          name: Rigeqy 1.0.1
+          name: Rigeqy ${{ github.ref_name }}
           body: "Signed Rigeqy Android release. Download Rigeqy.apk from the assets below."
