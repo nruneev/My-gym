@@ -41,43 +41,31 @@ object CorosSyncManager {
         val today = LocalDate.now(ZoneId.systemDefault())
         val firstDay = today.minusDays(29)
         val urls = linkedSetOf<String>()
-        var windowStart = firstDay
         var successfulDateCalls = 0
         var failedDateCalls = 0
 
-        // COROS accepts date ranges and returns up to 10 links per call.
-        // Keep the number of MCP calls low: one request per 10-day window,
-        // rather than 30 separate daily requests in a single MCP session.
-        while (!windowStart.isAfter(today)) {
-            val windowEnd = minOf(windowStart.plusDays(9), today)
-            val startDate = windowStart.format(dateFormat)
-            val endDate = windowEnd.format(dateFormat)
-            try {
-                val result = CorosAuthManager.callTool(
-                    context,
-                    "queryActivityFitFileDownloadUrls",
-                    JSONObject()
-                        .put("startDate", startDate)
-                        .put("endDate", endDate)
-                        .put("limit", 10)
-                )
-                successfulDateCalls++
-                val found = extractUrls(result)
-                urls += found
-                log += "$startDate–$endDate: ссылок найдено ${found.size}"
-                if (found.isEmpty()) {
-                    log += "Ответ COROS: ${result.toString().take(500)}"
-                }
-            } catch (e: Exception) {
-                failedDateCalls++
-                log += "$startDate–$endDate: ERROR ${e.javaClass.simpleName}: ${e.message}"
-            }
-            windowStart = windowEnd.plusDays(1)
+        // First inspect the activity list. It exposes the real COROS activity
+        // identifiers and sport codes needed for per-activity FIT retrieval.
+        try {
+            val records = CorosAuthManager.callTool(
+                context,
+                "querySportRecords",
+                JSONObject()
+                    .put("startDate", firstDay.format(dateFormat))
+                    .put("endDate", today.format(dateFormat))
+                    .put("limit", 50)
+            )
+            successfulDateCalls++
+            log += "querySportRecords: ответ получен"
+            log += "Активности COROS (сырой ответ): ${records.toString().take(5000)}"
+        } catch (e: Exception) {
+            failedDateCalls++
+            log += "querySportRecords ERROR: ${e.javaClass.simpleName}: ${e.message}"
         }
 
         log.add(0, "Период: $firstDay — $today")
-        log.add(1, "Запросов дат: ${successfulDateCalls + failedDateCalls}; успешно: $successfulDateCalls; ошибок: $failedDateCalls")
-        log.add(2, "Уникальных FIT-ссылок: ${urls.size}")
+        log.add(1, "Запросов списка активностей: ${successfulDateCalls + failedDateCalls}; успешно: $successfulDateCalls; ошибок: $failedDateCalls")
+        log.add(2, "Уникальных FIT-ссылок: ${urls.size} (получение ссылок пока не запускалось)")
 
         var imported = 0
         var alreadyPresent = 0
