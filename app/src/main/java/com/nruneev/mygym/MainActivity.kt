@@ -618,7 +618,7 @@ private fun WorkoutsScreen(workouts: List<WorkoutEntity>, filter: String, onFilt
                             Column(Modifier.padding(16.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(w.sport, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                                    Text(if (w.source.contains("FIT")) "FIT" else "Ручная", color = Green, style = MaterialTheme.typography.labelSmall)
+                                    Text(when { w.source.equals("COROS", ignoreCase = true) -> "COROS"; w.source.contains("FIT", ignoreCase = true) -> "FIT"; w.isManual -> "Ручная"; else -> w.source }, color = Green, style = MaterialTheme.typography.labelSmall)
                                 }
                                 Text(
                                     DateTimeFormatter.ofPattern("dd.MM.yyyy · HH:mm").withZone(zone).format(Instant.ofEpochMilli(w.startTime)),
