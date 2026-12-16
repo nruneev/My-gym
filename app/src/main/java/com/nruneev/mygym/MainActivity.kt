@@ -9,6 +9,8 @@ import android.graphics.RectF
 import android.provider.MediaStore
 import android.net.Uri
 import android.os.Bundle
+import android.os.Build
+import android.Manifest
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -148,6 +150,7 @@ private fun MyGymApp() {
     var message by remember { mutableStateOf<String?>(null) }
     var corosConnected by remember { mutableStateOf(CorosAuthManager.isConnected(context)) }
     var corosSyncing by remember { mutableStateOf(false) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     var selectedMetric by remember { mutableStateOf("Длительность") }
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
@@ -243,6 +246,10 @@ private fun MyGymApp() {
                 message = "Копия восстановлена. Перезапусти приложение для обновления данных."
             }.onFailure { message = "Не удалось восстановить копию: ${it.message}" }
         }
+    }
+
+    LaunchedEffect(corosConnected) {
+        if (corosConnected) CorosSyncWorker.schedule(context) else CorosSyncWorker.cancel(context)
     }
 
     LaunchedEffect(Unit) {
@@ -366,11 +373,12 @@ private fun MyGymApp() {
                                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(auth.authorizationUrl)))
                                     CorosAuthManager.finishLogin(context)
                                     corosConnected = true
+                                    if (Build.VERSION.SDK_INT >= 33) notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                                     message = "Аккаунт COROS успешно подключён"
                                 }.onFailure { message = "Не удалось подключить COROS: ${it.message}" }
                             }
                         },
-                        onDisconnectCoros = { CorosAuthManager.disconnect(context); corosConnected = false }
+                        onDisconnectCoros = { CorosSyncWorker.cancel(context); CorosAuthManager.disconnect(context); corosConnected = false }
                      )
                 }
             }
