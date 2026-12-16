@@ -22,13 +22,13 @@ object CorosSyncManager {
         val activities = mutableListOf<JSONObject>()
         var cursor = firstDay
         while (!cursor.isAfter(today)) {
-            val end = minOf(cursor.plusDays(6), today)
+            // Daily windows avoid the per-call 20-record cap truncating a busy week.
             val result = CorosAuthManager.callTool(context, "querySportRecords", JSONObject()
                 .put("startDate", cursor.format(dateFormat))
-                .put("endDate", end.format(dateFormat))
+                .put("endDate", cursor.format(dateFormat))
                 .put("limit", 20))
             activities += extractActivityObjects(result)
-            cursor = end.plusDays(1)
+            cursor = cursor.plusDays(1)
         }
 
         val unique = activities.distinctBy { it.optString("labelId") }
