@@ -12,6 +12,8 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.UnknownHostException
+import java.io.IOException
 import java.net.URLEncoder
 import java.security.KeyStore
 import java.security.MessageDigest
@@ -74,8 +76,19 @@ object CorosAuthManager {
         val pollToken = requireNotNull(load(context, "poll_token"))
         val deadline = System.currentTimeMillis() + 5 * 60 * 1000
         var ticket: String? = null
+        var lastNetworkError: IOException? = null
         while (System.currentTimeMillis() < deadline) {
-            val response = request("${issuer}/api/v1/cli/login-sessions/$sessionId/claim", "application/json", ByteArray(0), "POST", mapOf("X-Poll-Token" to pollToken))
+            val response = try {
+                request("${issuer}/api/v1/cli/login-sessions/$sessionId/claim", "application/json", ByteArray(0), "POST", mapOf("X-Poll-Token" to pollToken))
+            } catch (e: UnknownHostException) {
+                lastNetworkError = e
+                delay(5000)
+                continue
+            } catch (e: IOException) {
+                lastNetworkError = e
+                delay(5000)
+                continue
+            }
             when (response.optString("status")) {
                 "authorized" -> { ticket = response.getString("loginTicket"); break }
                 "pending" -> delay(2500)
@@ -83,7 +96,9 @@ object CorosAuthManager {
                 else -> error("Неожиданный ответ COROS при проверке авторизации.")
             }
         }
-        val loginTicket = ticket ?: error("Время ожидания авторизации COROS истекло. Попробуй ещё раз.")
+        val loginTicket = ticket ?: if (lastNetworkError != null) {
+            error("Не удалось связаться с сервером COROS (${issuer}). Проверь подключение к интернету и попробуй ещё раз.")
+        } else error("Время ожидания авторизации COROS истекло. Попробуй ещё раз.")
         val authorizeUrl = requireNotNull(load(context, "authorize_url")) + "&login_ticket=" + enc(loginTicket)
         val callback = getRedirect(authorizeUrl)
         val uri = Uri.parse(callback)
