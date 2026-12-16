@@ -55,6 +55,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.nruneev.mygym.data.*
 import kotlinx.coroutines.launch
+import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.flow.first
 import org.json.JSONArray
 import java.text.SimpleDateFormat
@@ -115,6 +116,22 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent { MyGymApp() }
+        handleCorosCallback(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleCorosCallback(intent)
+    }
+
+    private fun handleCorosCallback(intent: Intent?) {
+        if (intent?.data?.scheme != "com.nruneev.mygym") return
+        lifecycleScope.launch {
+            runCatching { CorosAuthManager.handleCallback(this@MainActivity, intent) }
+                .onSuccess { if (it) recreate() }
+                .onFailure { android.widget.Toast.makeText(this@MainActivity, it.message ?: "Ошибка авторизации COROS", android.widget.Toast.LENGTH_LONG).show() }
+        }
     }
 }
 
@@ -137,6 +154,7 @@ private fun MyGymApp() {
     var selectedMonth by remember { mutableStateOf(YearMonth.now()) }
     var filterSport by remember { mutableStateOf("Все") }
     var message by remember { mutableStateOf<String?>(null) }
+    var corosConnected by remember { mutableStateOf(CorosAuthManager.isConnected(context)) }
     var selectedMetric by remember { mutableStateOf("Длительность") }
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
@@ -319,7 +337,23 @@ private fun MyGymApp() {
                     tab == 0 -> StatisticsScreen(workouts, selectedMonth, { selectedMonth = selectedMonth.minusMonths(1) }, { selectedMonth = selectedMonth.plusMonths(1) })
                     tab == 1 -> WorkoutsScreen(workouts, filterSport, { filterSport = it }, onOpen = { selectedWorkout = it }, onImport = { importLauncher.launch(arrayOf("application/octet-stream", "application/vnd.ant.fit", "*/*")) }, onAdd = { showAddWorkout = true })
                     tab == 2 -> ExercisesScreen(exercises, workouts, onAdd = { showAddExercise = true })
-                    tab == 3 -> ProfileScreen(metrics, onAdd = { showMetric = true })
+                    tab == 3 -> ProfileScreen(
+                        metrics = metrics,
+                        onAdd = { showMetric = true },
+                        corosConnected = corosConnected,
+                        onConnectCoros = {
+                            scope.launch {
+                                runCatching {
+                                    val auth = CorosAuthManager.startLogin(context)
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(auth.authorizationUrl)))
+                                }.onFailure { message = "Не удалось начать подключение COROS: ${it.message}" }
+                            }
+                        },
+                        onDisconnectCoros = {
+                            CorosAuthManager.disconnect(context)
+                            corosConnected = false
+                        }
+                    )
                     else -> SettingsScreen(
                         units = displayUnits,
                         onUnitsChange = { updated ->
@@ -778,9 +812,31 @@ private fun ExercisesScreen(exercises: List<ExerciseEntity>, workouts: List<Work
 }
 
 @Composable
-private fun ProfileScreen(metrics: List<ProfileMetricEntity>, onAdd: () -> Unit) {
+private fun ProfileScreen(
+    metrics: List<ProfileMetricEntity>,
+    onAdd: () -> Unit,
+    corosConnected: Boolean,
+    onConnectCoros: () -> Unit,
+    onDisconnectCoros: () -> Unit
+) {
     val units = LocalDisplayUnits.current
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item {
+            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                    Text("COROS", fontWeight = FontWeight.Bold)
+                    Text(
+                        if (corosConnected) "Аккаунт подключён" else "Подключи аккаунт для синхронизации тренировок",
+                        color = Muted, style = MaterialTheme.typography.bodySmall
+                    )
+                    if (corosConnected) {
+                        OutlinedButton(onClick = onDisconnectCoros) { Text("Отключить COROS") }
+                    } else {
+                        Button(onClick = onConnectCoros) { Text("Подключить COROS") }
+                    }
+                }
+            }
+        }
         item {
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Column(Modifier.padding(16.dp)) {
