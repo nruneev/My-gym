@@ -59,7 +59,7 @@ object CorosAuthManager {
             "code_challenge" to challenge, "code_challenge_method" to "S256",
             "resource" to mcpUrl, "state" to state
         ).joinToString("&") { "${enc(it.first)}=${enc(it.second)}" }
-        val session = postJson("$ISSUER/api/v1/cli/login-sessions", JSONObject().put("clientId", clientId))
+        val session = postJson("${issuer}/api/v1/cli/login-sessions", JSONObject().put("clientId", clientId))
         save(context, "client_id", clientId)
         save(context, "pkce_verifier", verifier)
         save(context, "oauth_state", state)
@@ -75,7 +75,7 @@ object CorosAuthManager {
         val deadline = System.currentTimeMillis() + 5 * 60 * 1000
         var ticket: String? = null
         while (System.currentTimeMillis() < deadline) {
-            val response = request("$ISSUER/api/v1/cli/login-sessions/$sessionId/claim", "application/json", ByteArray(0), "POST", mapOf("X-Poll-Token" to pollToken))
+            val response = request("${issuer}/api/v1/cli/login-sessions/$sessionId/claim", "application/json", ByteArray(0), "POST", mapOf("X-Poll-Token" to pollToken))
             when (response.optString("status")) {
                 "authorized" -> { ticket = response.getString("loginTicket"); break }
                 "pending" -> delay(2500)
@@ -89,7 +89,7 @@ object CorosAuthManager {
         val uri = Uri.parse(callback)
         require(uri.getQueryParameter("state") == load(context, "oauth_state")) { "Не удалось проверить ответ авторизации COROS (state)." }
         val code = requireNotNull(uri.getQueryParameter("code")) { "COROS не вернул код авторизации." }
-        val payload = postForm("$ISSUER/oauth2/token", mapOf(
+        val payload = postForm("${issuer}/oauth2/token", mapOf(
             "grant_type" to "authorization_code", "client_id" to requireNotNull(load(context, "client_id")),
             "code" to code, "redirect_uri" to REDIRECT_URI,
             "code_verifier" to requireNotNull(load(context, "pkce_verifier"))
