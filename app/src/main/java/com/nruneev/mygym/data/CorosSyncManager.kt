@@ -68,7 +68,7 @@ object CorosSyncManager {
                     }
                 } else append(records.toString())
             }
-            val activities = Regex("""LabelId:\\s*(\\d+)\\s*\\|\\s*SportType:\\s*(\\d+)""")
+            val activities = Regex("""LabelId:\s*(\d+)\s*\|\s*SportType:\s*(\d+)""")
                 .findAll(recordText)
                 .map { it.groupValues[1] to it.groupValues[2] }
                 .distinct()
