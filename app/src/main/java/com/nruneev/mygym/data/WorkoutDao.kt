@@ -49,6 +49,22 @@ interface WorkoutDao {
     @Query("DELETE FROM workouts WHERE id = :id")
     suspend fun deleteWorkout(id: String)
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertDeletedCorosWorkout(deleted: DeletedWorkoutEntity)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM deleted_workouts WHERE sourceKey = :sourceKey)")
+    suspend fun isCorosWorkoutDeleted(sourceKey: String): Boolean
+
+    @Transaction
+    suspend fun deleteWorkoutAndRelated(id: String, corosSourceKey: String?) {
+        if (!corosSourceKey.isNullOrBlank()) {
+            insertDeletedCorosWorkout(DeletedWorkoutEntity(sourceKey = corosSourceKey, deletedAt = System.currentTimeMillis()))
+        }
+        deleteSamples(id)
+        deleteExerciseSets(id)
+        deleteWorkout(id)
+    }
+
     @Query("SELECT * FROM exercises ORDER BY name")
     fun observeExercises(): Flow<List<ExerciseEntity>>
 
