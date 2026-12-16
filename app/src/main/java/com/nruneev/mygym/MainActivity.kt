@@ -363,6 +363,19 @@ private fun MyGymApp() {
                         },
                         onBackup = { backupLauncher.launch("mygym-backup-${System.currentTimeMillis()}.zip") },
                         onRestore = { restoreLauncher.launch(arrayOf("application/zip", "application/octet-stream")) },
+                        corosConnected = corosConnected,
+                        onConnectCoros = {
+                            scope.launch {
+                                runCatching {
+                                    val auth = CorosAuthManager.startLogin(context)
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(auth.authorizationUrl)))
+                                    CorosAuthManager.finishLogin(context)
+                                    corosConnected = true
+                                    message = "Аккаунт COROS успешно подключён"
+                                }.onFailure { message = "Не удалось подключить COROS: ${it.message}" }
+                            }
+                        },
+                        onDisconnectCoros = { CorosAuthManager.disconnect(context); corosConnected = false }
                      )
                 }
             }
@@ -815,28 +828,9 @@ private fun ExercisesScreen(exercises: List<ExerciseEntity>, workouts: List<Work
 private fun ProfileScreen(
     metrics: List<ProfileMetricEntity>,
     onAdd: () -> Unit,
-    corosConnected: Boolean,
-    onConnectCoros: () -> Unit,
-    onDisconnectCoros: () -> Unit
 ) {
     val units = LocalDisplayUnits.current
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item {
-            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
-                Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text("COROS", fontWeight = FontWeight.Bold)
-                    Text(
-                        if (corosConnected) "Аккаунт подключён" else "Подключи аккаунт для синхронизации тренировок",
-                        color = Muted, style = MaterialTheme.typography.bodySmall
-                    )
-                    if (corosConnected) {
-                        OutlinedButton(onClick = onDisconnectCoros) { Text("Отключить COROS") }
-                    } else {
-                        Button(onClick = onConnectCoros) { Text("Подключить COROS") }
-                    }
-                }
-            }
-        }
         item {
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Column(Modifier.padding(16.dp)) {
@@ -874,9 +868,22 @@ private fun SettingsScreen(
     onUnitsChange: (DisplayUnits) -> Unit,
     onBackup: () -> Unit,
     onRestore: () -> Unit,
+    corosConnected: Boolean,
+    onConnectCoros: () -> Unit,
+    onDisconnectCoros: () -> Unit
  ) {
     var confirmRestore by remember { mutableStateOf(false) }
       LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("COROS", fontWeight = FontWeight.Bold)
+                    Text(if (corosConnected) "Аккаунт подключён" else "Подключи аккаунт для синхронизации тренировок", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    if (corosConnected) OutlinedButton(onClick = onDisconnectCoros) { Text("Отключить COROS") }
+                    else Button(onClick = onConnectCoros) { Text("Подключить COROS") }
+                }
+            }
+        }
         item {
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Column(Modifier.padding(16.dp)) {
