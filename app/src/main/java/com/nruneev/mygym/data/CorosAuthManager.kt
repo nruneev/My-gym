@@ -153,7 +153,7 @@ object CorosAuthManager {
                 .put("clientInfo", JSONObject().put("name", "Rigeqy").put("version", "1.0.0")))
         request(mcpUrl, "application/json", initialize.toString().toByteArray(), headers = headers)
         val response = request(mcpUrl, "application/json", call.toString().toByteArray(), headers = headers)
-        response.optJSONObject("result") ?: error(response.optJSONObject("error")?.optString("message") ?: "COROS MCP не вернул результат.")
+        return response.optJSONObject("result") ?: error(response.optJSONObject("error")?.optString("message") ?: "COROS MCP не вернул результат.")
     }
 
     fun isConnected(context: Context): Boolean = !load(context, "refresh_token").isNullOrBlank()
