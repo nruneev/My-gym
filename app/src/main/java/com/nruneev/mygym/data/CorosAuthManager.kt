@@ -141,8 +141,16 @@ object CorosAuthManager {
     }
 
     suspend fun callTool(context: Context, tool: String, arguments: JSONObject): JSONObject = withContext(Dispatchers.IO) {
-        callMcp(context, JSONObject().put("jsonrpc", "2.0").put("id", 2).put("method", "tools/call")
+        val result = callMcp(context, JSONObject().put("jsonrpc", "2.0").put("id", 2).put("method", "tools/call")
             .put("params", JSONObject().put("name", tool).put("arguments", arguments)))
+        if (result.optBoolean("isError")) {
+            val details = result.optJSONArray("content")?.let { items ->
+                (0 until items.length()).mapNotNull { items.optJSONObject(it)?.optString("text") }
+                    .filter { it.isNotBlank() }.joinToString("\\n")
+            }.orEmpty()
+            error("COROS MCP tool $tool завершился с ошибкой: ${details.ifBlank { result.toString() }.take(700)}")
+        }
+        result
     }
 
     private suspend fun callMcp(context: Context, call: JSONObject): JSONObject {
