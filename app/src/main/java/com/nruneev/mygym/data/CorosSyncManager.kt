@@ -41,31 +41,38 @@ object CorosSyncManager {
         val today = LocalDate.now(ZoneId.systemDefault())
         val firstDay = today.minusDays(29)
         val urls = linkedSetOf<String>()
-        var cursor = firstDay
+        var windowStart = firstDay
         var successfulDateCalls = 0
         var failedDateCalls = 0
 
-        while (!cursor.isAfter(today)) {
-            val date = cursor.format(dateFormat)
+        // COROS accepts date ranges and returns up to 10 links per call.
+        // Keep the number of MCP calls low: one request per 10-day window,
+        // rather than 30 separate daily requests in a single MCP session.
+        while (!windowStart.isAfter(today)) {
+            val windowEnd = minOf(windowStart.plusDays(9), today)
+            val startDate = windowStart.format(dateFormat)
+            val endDate = windowEnd.format(dateFormat)
             try {
                 val result = CorosAuthManager.callTool(
                     context,
                     "queryActivityFitFileDownloadUrls",
                     JSONObject()
-                        .put("startDate", date)
-                        .put("endDate", date)
+                        .put("startDate", startDate)
+                        .put("endDate", endDate)
                         .put("limit", 10)
                 )
                 successfulDateCalls++
                 val found = extractUrls(result)
                 urls += found
-                if (found.isNotEmpty()) log += "$date: ссылок найдено ${found.size}"
-                else if (log.size < 18) log += "$date: URL не обнаружены; ответ: ${result.toString().take(350)}"
+                log += "$startDate–$endDate: ссылок найдено ${found.size}"
+                if (found.isEmpty()) {
+                    log += "Ответ COROS: ${result.toString().take(500)}"
+                }
             } catch (e: Exception) {
                 failedDateCalls++
-                if (log.size < 24) log += "$date: ERROR ${e.javaClass.simpleName}: ${e.message}"
+                log += "$startDate–$endDate: ERROR ${e.javaClass.simpleName}: ${e.message}"
             }
-            cursor = cursor.plusDays(1)
+            windowStart = windowEnd.plusDays(1)
         }
 
         log.add(0, "Период: $firstDay — $today")
