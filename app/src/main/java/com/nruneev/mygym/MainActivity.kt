@@ -116,23 +116,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent { MyGymApp() }
-        handleCorosCallback(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleCorosCallback(intent)
     }
 
-    private fun handleCorosCallback(intent: Intent?) {
-        if (intent?.data?.scheme != "com.nruneev.mygym") return
-        lifecycleScope.launch {
-            runCatching { CorosAuthManager.handleCallback(this@MainActivity, intent) }
-                .onSuccess { if (it) recreate() }
-                .onFailure { android.widget.Toast.makeText(this@MainActivity, it.message ?: "Ошибка авторизации COROS", android.widget.Toast.LENGTH_LONG).show() }
-        }
-    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -852,6 +842,9 @@ private fun SettingsScreen(
     onUnitsChange: (DisplayUnits) -> Unit,
     onBackup: () -> Unit,
     onRestore: () -> Unit,
+    corosConnected: Boolean,
+    onConnectCoros: () -> Unit,
+    onDisconnectCoros: () -> Unit
  ) {
     var confirmRestore by remember { mutableStateOf(false) }
       LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
