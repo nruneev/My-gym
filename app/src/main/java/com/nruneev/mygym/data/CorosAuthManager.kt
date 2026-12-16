@@ -152,7 +152,7 @@ object CorosAuthManager {
     fun isConnected(context: Context): Boolean = !load(context, "refresh_token").isNullOrBlank()
     fun disconnect(context: Context) { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply() }
     private fun clearPending(context: Context) {
-        listOf("client_id", "pkce_verifier", "oauth_state", "authorize_url", "session_id", "poll_token").forEach { remove(context, it) }
+        listOf("pkce_verifier", "oauth_state", "authorize_url", "session_id", "poll_token").forEach { remove(context, it) }
     }
     private fun randomVerifier() = Base64.encodeToString(ByteArray(32).also { SecureRandom().nextBytes(it) }, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
     private fun enc(value: String) = URLEncoder.encode(value, "UTF-8")
