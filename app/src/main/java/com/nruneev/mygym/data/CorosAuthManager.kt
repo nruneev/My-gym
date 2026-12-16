@@ -23,8 +23,8 @@ import javax.crypto.spec.GCMParameterSpec
 
 /** COROS OAuth device-login flow. Secrets are encrypted with Android Keystore. */
 object CorosAuthManager {
-    private const val ISSUER = "https://mcpeu.coros.com"
-    private const val MCP_URL = "https://mcpeu.coros.com/mcp"
+    private var issuer = "https://mcp.coros.com"
+    private var mcpUrl = "https://mcp.coros.com/mcp"
     // COROS DCR currently expects a loopback redirect; the CLI login-session flow
     // completes the OAuth exchange in-app without requiring a local HTTP server.
     private const val REDIRECT_URI = "http://127.0.0.1:43123/callback"
@@ -35,7 +35,11 @@ object CorosAuthManager {
     data class AuthStart(val authorizationUrl: String)
 
     suspend fun startLogin(context: Context): AuthStart = withContext(Dispatchers.IO) {
-        val registration = postJson("$ISSUER/connect/register", JSONObject()
+        // Resolve the account region using COROS official OpenID gateway discovery.
+        val discovery = request("https://mcp.coros.com/.well-known/openid-configuration", "application/json", ByteArray(0), "GET")
+        issuer = discovery.optString("issuer").takeIf { it.startsWith("https://") } ?: "https://mcp.coros.com"
+        mcpUrl = "$" + "issuer/mcp"
+        val registration = postJson("$issuer/connect/register", JSONObject()
             .put("client_name", CLIENT_NAME)
             .put("redirect_uris", org.json.JSONArray().put(REDIRECT_URI))
             .put("grant_types", org.json.JSONArray().put("authorization_code").put("refresh_token"))
@@ -53,7 +57,7 @@ object CorosAuthManager {
             "client_id" to clientId, "redirect_uri" to REDIRECT_URI,
             "response_type" to "code", "scope" to "openid offline_access mcp.tools",
             "code_challenge" to challenge, "code_challenge_method" to "S256",
-            "resource" to MCP_URL, "state" to state
+            "resource" to mcpUrl, "state" to state
         ).joinToString("&") { "${enc(it.first)}=${enc(it.second)}" }
         val session = postJson("$ISSUER/api/v1/cli/login-sessions", JSONObject().put("clientId", clientId))
         save(context, "client_id", clientId)
