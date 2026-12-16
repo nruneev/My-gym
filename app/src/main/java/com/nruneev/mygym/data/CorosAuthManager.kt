@@ -184,7 +184,11 @@ object CorosAuthManager {
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
             val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
             if (code !in 200..299) error("COROS вернул HTTP $code: ${response.take(500)}")
-            if (response.isBlank()) JSONObject() else JSONObject(response)
+            if (response.isBlank()) JSONObject()
+            else if (connection.contentType?.contains("text/event-stream", ignoreCase = true) == true) {
+                val data = response.lineSequence().filter { it.startsWith("data:") }.joinToString("\n") { it.removePrefix("data:").trim() }
+                JSONObject(data)
+            } else JSONObject(response)
         } finally { connection.disconnect() }
     }
 
