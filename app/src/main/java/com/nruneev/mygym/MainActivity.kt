@@ -652,10 +652,11 @@ private fun MonthlyProgressScreen(
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Динамика активного времени", fontWeight = FontWeight.Bold)
-                    SimpleLineChart(values, Modifier.fillMaxWidth().height(100.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        history.forEach { Text(it.format(DateTimeFormatter.ofPattern("LLL", Locale("ru"))).replaceFirstChar { c -> c.uppercase(Locale("ru")) }, color = Muted, style = MaterialTheme.typography.labelSmall) }
-                    }
+                    SimpleLineChart(
+                        values = values,
+                        labels = history.map { it.format(DateTimeFormatter.ofPattern("LLL", Locale("ru"))).replaceFirstChar { c -> c.uppercase(Locale("ru")) } },
+                        modifier = Modifier.fillMaxWidth().height(142.dp)
+                    )
                 }
             }
         }
