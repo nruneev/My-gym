@@ -490,23 +490,7 @@ private fun MyGymApp() {
                         corosConnected = corosConnected,
                         syncing = corosMetricsSyncing,
                         lastSync = lastMetricsSync,
-                        onAdd = { showMetric = true },
-                        onSync = {
-                            if (!corosMetricsSyncing && corosConnected) scope.launch {
-                                corosMetricsSyncing = true
-                                try {
-                                    val result = CorosMetricsSync.sync(context, dao)
-                                    lastMetricsSync = result.syncedAt
-                                    context.getSharedPreferences("coros_metrics", Context.MODE_PRIVATE).edit().putLong("last_sync", result.syncedAt).apply()
-                                    message = buildString {
-                                        append("Синхронизация завершена.\nПолучено показателей: ").append(result.saved)
-                                        if (result.errors.isNotEmpty()) append("\n\nОшибки:\n").append(result.errors.joinToString("\n"))
-                                    }
-                                } catch (e: Exception) {
-                                    message = "Не удалось синхронизировать COROS: ${e.message ?: e.javaClass.simpleName}"
-                                } finally { corosMetricsSyncing = false }
-                            }
-                        }
+                        onAdd = { showMetric = true }
                     )
                     else -> SettingsScreen(
                         units = displayUnits,
