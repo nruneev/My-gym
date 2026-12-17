@@ -1854,26 +1854,37 @@ private fun MetricLineChart(
 
 
 @Composable
-private fun SimpleLineChart(values: List<Float>, modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        if (values.size < 2) return@Canvas
-        val horizontalPadding = 4.dp.toPx()
-        val verticalPadding = 8.dp.toPx()
-        val min = values.minOrNull() ?: 0f
-        val max = values.maxOrNull() ?: 1f
-        val range = (max - min).takeIf { it > 0f } ?: 1f
-        val plotWidth = (size.width - horizontalPadding * 2).coerceAtLeast(1f)
-        val plotHeight = (size.height - verticalPadding * 2).coerceAtLeast(1f)
-        val pts = values.mapIndexed { i, v ->
-            androidx.compose.ui.geometry.Offset(
-                horizontalPadding + plotWidth * i / (values.size - 1),
-                verticalPadding + plotHeight - ((v - min) / range * plotHeight)
-            )
+private fun SimpleLineChart(values: List<Float>, labels: List<String>, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Canvas(Modifier.weight(1f).fillMaxWidth()) {
+            if (values.size < 2) return@Canvas
+            val left = 34.dp.toPx()
+            val right = 10.dp.toPx()
+            val top = 10.dp.toPx()
+            val bottom = 8.dp.toPx()
+            val maxValue = (values.maxOrNull() ?: 1f).let { if (it <= 0f) 1f else it * 1.12f }
+            val plotWidth = (size.width - left - right).coerceAtLeast(1f)
+            val plotHeight = (size.height - top - bottom).coerceAtLeast(1f)
+            val native = drawContext.canvas.nativeCanvas
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.rgb(145, 151, 145)
+                textSize = 10.dp.toPx()
+                textAlign = android.graphics.Paint.Align.RIGHT
+            }
+            for (step in 0..3) {
+                val y = top + plotHeight - plotHeight * step / 3f
+                drawLine(Muted.copy(alpha = 0.22f), androidx.compose.ui.geometry.Offset(left, y), androidx.compose.ui.geometry.Offset(size.width-right, y), 1.dp.toPx())
+                native.drawText(String.format(Locale.getDefault(), "%.0f", maxValue * step / 3f), left-6.dp.toPx(), y+3.dp.toPx(), paint)
+            }
+            val points = values.mapIndexed { index, value ->
+                androidx.compose.ui.geometry.Offset(left + plotWidth * index / (values.size - 1), top + plotHeight - (value / maxValue) * plotHeight)
+            }
+            for (i in 0 until points.lastIndex) drawLine(Green, points[i], points[i+1], strokeWidth = 2.5.dp.toPx(), cap = StrokeCap.Round)
+            points.forEach { drawCircle(Green, 3.5.dp.toPx(), it) }
         }
-        for (i in 0 until pts.lastIndex) {
-            drawLine(Green, pts[i], pts[i + 1], strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
+        Row(Modifier.fillMaxWidth().padding(start = 34.dp, end = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            labels.forEach { Text(it, color = Muted, style = MaterialTheme.typography.labelSmall, maxLines = 1) }
         }
-        pts.forEach { drawCircle(Green, 1.1.dp.toPx(), it) }
     }
 }
 
