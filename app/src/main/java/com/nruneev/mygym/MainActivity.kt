@@ -1013,6 +1013,8 @@ private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, showDeleteCo
     var samples by remember(currentWorkout.id) { mutableStateOf<List<WorkoutSampleEntity>>(emptyList()) }
     var sets by remember(currentWorkout.id) { mutableStateOf<List<ExerciseSetEntity>>(emptyList()) }
     var allExercises by remember { mutableStateOf<List<ExerciseEntity>>(emptyList()) }
+    val workoutHistory by dao.observeWorkouts().collectAsState(initial = emptyList())
+    val setHistory by dao.observeExerciseSets().collectAsState(initial = emptyList())
     var showRpe by remember { mutableStateOf(false) }
     var showEdit by remember { mutableStateOf(false) }
     var showAddSet by remember { mutableStateOf(false) }
@@ -1124,6 +1126,49 @@ private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, showDeleteCo
                                     }
                                 }
                                 HorizontalDivider(color = Muted.copy(alpha = 0.15f))
+                            }
+                        }
+                    }
+                    sets.groupBy { it.exerciseId }.forEach { (exerciseId, exerciseSets) ->
+                        val exerciseName = allExercises.firstOrNull { it.id == exerciseId }?.name ?: "Упражнение"
+                        val currentBest = exerciseSets
+                            .filter { it.kind == "Основной" && it.weightKg != null && it.weightKg > 0.0 }
+                            .maxByOrNull { it.weightKg ?: 0.0 }
+                        val previousWorkout = workoutHistory
+                            .filter { it.sport == "Силовая" && it.startTime < currentWorkout.startTime }
+                            .filter { candidate ->
+                                setHistory.any { it.workoutId == candidate.id && it.exerciseId == exerciseId && it.kind == "Основной" && it.weightKg != null }
+                            }
+                            .maxByOrNull { it.startTime }
+                        val previousBest = previousWorkout?.let { previous ->
+                            setHistory.filter {
+                                it.workoutId == previous.id && it.exerciseId == exerciseId &&
+                                    it.kind == "Основной" && it.weightKg != null && it.weightKg > 0.0
+                            }.maxByOrNull { it.weightKg ?: 0.0 }
+                        }
+                        Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(exerciseName, fontWeight = FontWeight.SemiBold)
+                            if (previousWorkout == null) {
+                                Text("Предыдущего выполнения пока нет", color = Muted, style = MaterialTheme.typography.bodySmall)
+                            } else {
+                                val previousDate = DateTimeFormatter.ofPattern("dd.MM.yyyy", Locale.getDefault())
+                                    .withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(previousWorkout.startTime))
+                                val currentText = currentBest?.let {
+                                    String.format(Locale.getDefault(), "%.1f %s × %s", weightValue(it.weightKg!!, units), units.weight, it.reps?.toString() ?: "—")
+                                } ?: "нет рабочего веса"
+                                val previousText = previousBest?.let {
+                                    String.format(Locale.getDefault(), "%.1f %s × %s", weightValue(it.weightKg!!, units), units.weight, it.reps?.toString() ?: "—")
+                                } ?: "нет данных"
+                                Text("Сейчас: $currentText", style = MaterialTheme.typography.bodySmall)
+                                Text("Ранее ($previousDate): $previousText", color = Muted, style = MaterialTheme.typography.bodySmall)
+                                if (currentBest != null && previousBest != null) {
+                                    val difference = weightValue(currentBest.weightKg!! - previousBest.weightKg!!, units)
+                                    Text(
+                                        "Изменение максимального веса: " + String.format(Locale.getDefault(), "%+.1f %s", difference, units.weight),
+                                        color = if (difference >= 0.0) Green else AccentRed,
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                }
                             }
                         }
                     }
