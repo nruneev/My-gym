@@ -142,6 +142,7 @@ private fun MyGymApp() {
     var displayUnits by remember { mutableStateOf(DisplayUnits.load(context)) }
     var tab by remember { mutableIntStateOf(0) }
     var selectedWorkout by remember { mutableStateOf<String?>(null) }
+    var showWorkoutDeleteConfirm by remember { mutableStateOf(false) }
     var showAddWorkout by remember { mutableStateOf(false) }
     var showAddExercise by remember { mutableStateOf(false) }
     var showMetric by remember { mutableStateOf(false) }
@@ -345,12 +346,12 @@ private fun MyGymApp() {
                         }
                     }
                     if (tab == 2) IconButton(onClick = { showAddExercise = true }) { Icon(Icons.Default.Add, "Добавить упражнение") }
-                    if (selectedWorkout != null) IconButton(onClick = { selectedWorkout = null }) { Icon(Icons.Default.ArrowBack, "Назад") }
+                    if (selectedWorkout != null) IconButton(onClick = { showWorkoutDeleteConfirm = true }) { Icon(Icons.Default.Delete, "Удалить тренировку", tint = AccentRed) }
                 }
                 when {
                     selectedWorkout != null -> {
                         val workout = workouts.firstOrNull { it.id == selectedWorkout }
-                        if (workout != null) WorkoutDetails(workout, dao, onMessage = { message = it }, onBack = { selectedWorkout = null }, onDeleted = { selectedWorkout = null })
+                        if (workout != null) WorkoutDetails(workout, dao, showDeleteConfirm = showWorkoutDeleteConfirm, onDeleteConfirmChange = { showWorkoutDeleteConfirm = it }, onMessage = { message = it }, onBack = { selectedWorkout = null }, onDeleted = { selectedWorkout = null; showWorkoutDeleteConfirm = false })
                     }
                     tab == 0 -> StatisticsScreen(workouts, selectedMonth, { selectedMonth = selectedMonth.minusMonths(1) }, { selectedMonth = selectedMonth.plusMonths(1) })
                     tab == 1 -> WorkoutsScreen(workouts, filterSport, { filterSport = it }, onOpen = { selectedWorkout = it }, onImport = { importLauncher.launch(arrayOf("application/octet-stream", "application/vnd.ant.fit", "*/*")) }, onAdd = { showAddWorkout = true })
@@ -648,7 +649,7 @@ private fun WorkoutsScreen(workouts: List<WorkoutEntity>, filter: String, onFilt
 }
 
 @Composable
-private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, onMessage: (String) -> Unit, onBack: () -> Unit, onDeleted: () -> Unit) {
+private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, showDeleteConfirm: Boolean, onDeleteConfirmChange: (Boolean) -> Unit, onMessage: (String) -> Unit, onBack: () -> Unit, onDeleted: () -> Unit) {
     val units = LocalDisplayUnits.current
     val scope = rememberCoroutineScope()
     var currentWorkout by remember(workout.id) { mutableStateOf(workout) }
@@ -656,7 +657,6 @@ private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, onMessage: (
     var sets by remember(currentWorkout.id) { mutableStateOf<List<ExerciseSetEntity>>(emptyList()) }
     var allExercises by remember { mutableStateOf<List<ExerciseEntity>>(emptyList()) }
     var showRpe by remember { mutableStateOf(false) }
-    var showDeleteConfirm by remember { mutableStateOf(false) }
     var showEdit by remember { mutableStateOf(false) }
     var showAddSet by remember { mutableStateOf(false) }
     var rpe by remember(currentWorkout.id) { mutableIntStateOf(currentWorkout.rpe ?: 5) }
@@ -717,10 +717,6 @@ private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, onMessage: (
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = { showRpe = true }) { Text("RPE: ${currentWorkout.rpe?.let { "$it/10" } ?: "не задан"} · изменить") }
                         TextButton(onClick = { showEdit = true }) { Text("Редактировать") }
-                        TextButton(onClick = { showDeleteConfirm = true }) {
-                            Icon(Icons.Default.Delete, contentDescription = null, tint = AccentRed)
-                            Text("Удалить", color = AccentRed)
-                        }
                     }
                 }
             }
@@ -798,7 +794,7 @@ private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, onMessage: (
         dismissButton = { TextButton(onClick = { showRpe = false }) { Text("Отмена") } }
     )
     if (showDeleteConfirm) AlertDialog(
-        onDismissRequest = { showDeleteConfirm = false },
+        onDismissRequest = { onDeleteConfirmChange(false) },
         title = { Text("Удалить тренировку?") },
         text = {
             Text(
@@ -816,7 +812,7 @@ private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, onMessage: (
                             currentWorkout.source.equals("COROS", ignoreCase = true)
                         }
                         dao.deleteWorkoutAndRelated(currentWorkout.id, corosKey)
-                        showDeleteConfirm = false
+                        onDeleteConfirmChange(false)
                         onDeleted()
                         onMessage("Тренировка удалена")
                     }
@@ -825,7 +821,7 @@ private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, onMessage: (
             ) { Text("Удалить") }
         },
         dismissButton = {
-            TextButton(onClick = { showDeleteConfirm = false }) { Text("Отмена") }
+            TextButton(onClick = { onDeleteConfirmChange(false) }) { Text("Отмена") }
         }
     )
 }
