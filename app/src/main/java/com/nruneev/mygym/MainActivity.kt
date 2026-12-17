@@ -758,6 +758,7 @@ private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, showDeleteCo
     var showRpe by remember { mutableStateOf(false) }
     var showEdit by remember { mutableStateOf(false) }
     var showAddSet by remember { mutableStateOf(false) }
+    var editingSet by remember { mutableStateOf<ExerciseSetEntity?>(null) }
     var rpe by remember(currentWorkout.id) { mutableIntStateOf(currentWorkout.rpe ?: 5) }
     LaunchedEffect(currentWorkout.id) {
         samples = dao.getSamples(currentWorkout.id)
@@ -836,23 +837,71 @@ private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, showDeleteCo
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Column(Modifier.padding(16.dp)) {
                     Text("Упражнения и подходы", fontWeight = FontWeight.Bold)
-                    sets.forEach { set ->
-                        val name = allExercises.firstOrNull { it.id == set.exerciseId }?.name ?: "Упражнение"
-                        Text("$name · ${set.kind}: ${set.weightKg?.let { String.format(Locale.getDefault(), "%.1f", weightValue(it, units)) } ?: "—"} ${units.weight} × ${set.reps ?: "—"}")
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).width(620.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.width(620.dp)) {
+                            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                                Text("Упражнение", Modifier.weight(3f), color = Muted, style = MaterialTheme.typography.labelSmall)
+                                Text("Тип", Modifier.weight(1.2f), color = Muted, style = MaterialTheme.typography.labelSmall)
+                                Text("Вес", Modifier.weight(1f), color = Muted, style = MaterialTheme.typography.labelSmall)
+                                Text("Повт.", Modifier.weight(0.7f), color = Muted, style = MaterialTheme.typography.labelSmall)
+                                Text("", Modifier.width(76.dp))
+                            }
+                            HorizontalDivider(color = Muted.copy(alpha = 0.25f))
+                            sets.forEach { set ->
+                                val name = allExercises.firstOrNull { it.id == set.exerciseId }?.name ?: "Упражнение"
+                                Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(name, Modifier.weight(3f), style = MaterialTheme.typography.bodySmall)
+                                    Text(set.kind, Modifier.weight(1.2f), style = MaterialTheme.typography.bodySmall)
+                                    Text(
+                                        set.weightKg?.let { String.format(Locale.getDefault(), "%.1f %s", weightValue(it, units), units.weight) } ?: "—",
+                                        Modifier.weight(1f), style = MaterialTheme.typography.bodySmall
+                                    )
+                                    Text(set.reps?.toString() ?: "—", Modifier.weight(0.7f), style = MaterialTheme.typography.bodySmall)
+                                    TextButton(onClick = { editingSet = set }, modifier = Modifier.width(76.dp), contentPadding = PaddingValues(0.dp)) {
+                                        Text("Изменить", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                                HorizontalDivider(color = Muted.copy(alpha = 0.15f))
+                            }
+                        }
                     }
-                    TextButton(onClick = { showAddSet = true }) { Icon(Icons.Default.Add, null); Text("Добавить подход") }
+                    TextButton(onClick = { editingSet = null; showAddSet = true }) { Icon(Icons.Default.Add, null); Text("Добавить подход") }
                 }
             }
         }
     }
-    if (showAddSet) AddWorkoutSetDialog(exercises = allExercises, onDismiss = { showAddSet = false }, onSave = { exerciseId, kind, weight, reps ->
-        scope.launch {
-            val storedKg = weight?.let { if (units.weight == "фунты") it / KG_TO_POUNDS else it }
-            dao.upsertExerciseSets(listOf(ExerciseSetEntity(workoutId = currentWorkout.id, exerciseId = exerciseId, position = sets.size, kind = kind, weightKg = storedKg, reps = reps)))
-            sets = dao.getExerciseSets(currentWorkout.id)
-            showAddSet = false
+    if (showAddSet) AddWorkoutSetDialog(
+        exercises = allExercises,
+        units = units,
+        existingSet = editingSet,
+        onDismiss = { showAddSet = false; editingSet = null },
+        onSave = { exerciseId, kind, weight, reps ->
+            scope.launch {
+                val storedKg = weight?.let { if (units.weight == "фунты") it / KG_TO_POUNDS else it }
+                val updatedSet = editingSet?.copy(
+                    exerciseId = exerciseId,
+                    kind = kind,
+                    weightKg = storedKg,
+                    reps = reps
+                ) ?: ExerciseSetEntity(
+                    workoutId = currentWorkout.id,
+                    exerciseId = exerciseId,
+                    position = (sets.maxOfOrNull { it.position } ?: -1) + 1,
+                    kind = kind,
+                    weightKg = storedKg,
+                    reps = reps
+                )
+                dao.upsertExerciseSets(listOf(updatedSet))
+                sets = dao.getExerciseSets(currentWorkout.id)
+                showAddSet = false
+                editingSet = null
+            }
         }
-    })
+    )
     if (showEdit) EditWorkoutDialog(workout = currentWorkout, onDismiss = { showEdit = false }, onSave = { duration, distance, hr, notes ->
         scope.launch {
             val updated = currentWorkout.copy(
@@ -925,21 +974,119 @@ private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, showDeleteCo
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AddWorkoutSetDialog(exercises: List<ExerciseEntity>, onDismiss: () -> Unit, onSave: (String, String, Double?, Int?) -> Unit) {
-    val units = LocalDisplayUnits.current
-    var exerciseId by remember { mutableStateOf(exercises.firstOrNull()?.id.orEmpty()) }
-    var kind by remember { mutableStateOf("Основной") }
-    var weight by remember { mutableStateOf("") }
-    var reps by remember { mutableStateOf("") }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Добавить подход") }, text = {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            exercises.forEach { ex -> Row(verticalAlignment = Alignment.CenterVertically) { RadioButton(selected = exerciseId == ex.id, onClick = { exerciseId = ex.id }); Text(ex.name) } }
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { listOf("Разминка", "Основной", "Заминка").forEach { value -> FilterChip(selected = kind == value, onClick = { kind = value }, label = { Text(value) }) } }
-            OutlinedTextField(weight, { weight = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' } }, label = { Text("Вес, ${units.weight}") }, singleLine = true)
-            OutlinedTextField(reps, { reps = it.filter(Char::isDigit) }, label = { Text("Повторения") }, singleLine = true)
-        }
-    }, confirmButton = { TextButton(enabled = exerciseId.isNotBlank(), onClick = { onSave(exerciseId, kind, weight.replace(',', '.').toDoubleOrNull(), reps.toIntOrNull()) }) { Text("Сохранить") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } })
+private fun AddWorkoutSetDialog(
+    exercises: List<ExerciseEntity>,
+    units: DisplayUnits,
+    existingSet: ExerciseSetEntity?,
+    onDismiss: () -> Unit,
+    onSave: (String, String, Double?, Int?) -> Unit
+) {
+    var exerciseId by remember(existingSet?.id, exercises) {
+        mutableStateOf(existingSet?.exerciseId ?: exercises.firstOrNull()?.id.orEmpty())
+    }
+    var kind by remember(existingSet?.id) { mutableStateOf(existingSet?.kind ?: "Основной") }
+    var weight by remember(existingSet?.id) {
+        mutableStateOf(existingSet?.weightKg?.let { weightValue(it, units).toString() }.orEmpty())
+    }
+    var reps by remember(existingSet?.id) { mutableStateOf(existingSet?.reps?.toString().orEmpty()) }
+    var expanded by remember { mutableStateOf(false) }
+    var search by remember { mutableStateOf("") }
+    val selectedExercise = exercises.firstOrNull { it.id == exerciseId }
+    val filteredExercises = exercises.filter { it.name.contains(search.trim(), ignoreCase = true) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (existingSet == null) "Добавить подход" else "Редактировать подход") },
+        text = {
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                ExposedDropdownMenuBox(
+                    expanded = expanded,
+                    onExpandedChange = { expanded = it }
+                ) {
+                    OutlinedTextField(
+                        value = selectedExercise?.name ?: "",
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Упражнение") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+                        modifier = Modifier.menuAnchor().fillMaxWidth(),
+                        singleLine = true
+                    )
+                    ExposedDropdownMenu(
+                        expanded = expanded,
+                        onDismissRequest = { expanded = false }
+                    ) {
+                        Column(Modifier.width(320.dp).heightIn(max = 300.dp).padding(8.dp)) {
+                            OutlinedTextField(
+                                value = search,
+                                onValueChange = { search = it },
+                                label = { Text("Поиск упражнения") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            LazyColumn(Modifier.heightIn(max = 230.dp)) {
+                                items(filteredExercises, key = { it.id }) { exercise ->
+                                    DropdownMenuItem(
+                                        text = { Text(exercise.name) },
+                                        onClick = {
+                                            exerciseId = exercise.id
+                                            search = ""
+                                            expanded = false
+                                        }
+                                    )
+                                }
+                                if (filteredExercises.isEmpty()) {
+                                    item { Text("Ничего не найдено", Modifier.padding(12.dp), color = Muted) }
+                                }
+                            }
+                        }
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf("Разминка", "Основной", "Заминка").forEach { value ->
+                        FilterChip(
+                            selected = kind == value,
+                            onClick = { kind = value },
+                            label = { Text(value, maxLines = 1) }
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = weight,
+                    onValueChange = { weight = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' } },
+                    label = { Text("Вес, ${units.weight}") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = reps,
+                    onValueChange = { reps = it.filter(Char::isDigit) },
+                    label = { Text("Повторения") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = exerciseId.isNotBlank(),
+                onClick = {
+                    onSave(exerciseId, kind, weight.replace(',', '.').toDoubleOrNull(), reps.toIntOrNull())
+                }
+            ) { Text("Сохранить") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
+    )
 }
 
 @Composable
