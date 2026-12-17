@@ -428,7 +428,7 @@ private fun MyGymApp() {
                     if (tab == 0 && selectedWorkout == null) {
                         IconButton(onClick = {
                             if (analyticsPage == 0) exportStatisticsImage(context, workouts, selectedMonth)
-                            else exportProgressImage(context, workouts, progressMonth, LocalDisplayUnits.current)
+                            else exportProgressImage(context, workouts, progressMonth, displayUnits)
                         }) {
                             Icon(Icons.Default.Share, contentDescription = if (analyticsPage == 0) "Экспорт статистики" else "Экспорт прогресса")
                         }
