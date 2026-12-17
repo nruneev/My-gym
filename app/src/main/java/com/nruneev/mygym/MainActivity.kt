@@ -1929,7 +1929,7 @@ private fun exportProgressImage(context: Context, workouts: List<WorkoutEntity>,
         val current = workouts.filter { YearMonth.from(Instant.ofEpochMilli(it.startTime).atZone(zone)) == currentMonth }
         val previous = workouts.filter { YearMonth.from(Instant.ofEpochMilli(it.startTime).atZone(zone)) == previousMonth }
         val width = 1080
-        val height = 1500
+        val height = 1800
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = NativeCanvas(bitmap)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -1993,6 +1993,19 @@ private fun exportProgressImage(context: Context, workouts: List<WorkoutEntity>,
             val shownNow=distanceValue(now,sport,units); val shownBefore=distanceValue(before,sport,units)
             text("$sport: ${String.format(Locale.getDefault(),"%.1f",shownNow)} / ${String.format(Locale.getDefault(),"%.1f",shownBefore)} ${distanceUnit(sport,units)}",66f,top+105f+i*38f,23f,muted)
         }
+        top += 240f
+        card(top,top+190f)
+        text("Динамика активного времени",66f,top+48f,28f,ink,true)
+        val history=(5 downTo 0).map { currentMonth.minusMonths(it.toLong()) }
+        val hours=history.map { m -> workouts.filter { YearMonth.from(Instant.ofEpochMilli(it.startTime).atZone(zone))==m }.sumOf { it.activeSeconds.coerceAtLeast(0) }/3600f }
+        val maxHours=hours.maxOrNull()?.coerceAtLeast(0.1f) ?: 0.1f
+        val plotLeft=100f; val plotTop=top+75f; val plotWidth=880f; val plotHeight=75f
+        val points=hours.mapIndexed { i,v -> android.graphics.PointF(plotLeft+plotWidth*i/5f,plotTop+plotHeight-(v/maxHours)*plotHeight) }
+        paint.color=green; paint.strokeWidth=6f; paint.style=Paint.Style.STROKE
+        for(i in 0 until points.lastIndex) canvas.drawLine(points[i].x,points[i].y,points[i+1].x,points[i+1].y,paint)
+        paint.style=Paint.Style.FILL
+        points.forEach { canvas.drawCircle(it.x,it.y,7f,paint) }
+        history.forEachIndexed { i,m -> text(m.format(DateTimeFormatter.ofPattern("LLL",Locale("ru"))),plotLeft+plotWidth*i/5f-18f,top+177f,18f,muted) }
         val values=android.content.ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME,"Rigeqy-progress-$currentMonth.png")
             put(MediaStore.Images.Media.MIME_TYPE,"image/png")
