@@ -1442,7 +1442,6 @@ private fun ExercisesScreen(exercises: List<ExerciseEntity>, workouts: List<Work
 }
 
 @Composable
-@Composable
 private fun ProfileScreen(
     metrics: List<ProfileMetricEntity>,
     corosConnected: Boolean,
