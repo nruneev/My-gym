@@ -436,6 +436,27 @@ private fun MyGymApp() {
                             Icon(Icons.Default.Share, contentDescription = if (analyticsPage == 0) "Экспорт статистики" else "Экспорт прогресса")
                         }
                     }
+                    if (tab == 3 && corosConnected) {
+                        IconButton(onClick = {
+                            if (!corosMetricsSyncing) scope.launch {
+                                corosMetricsSyncing = true
+                                try {
+                                    val result = CorosMetricsSync.sync(context, dao)
+                                    lastMetricsSync = result.syncedAt
+                                    context.getSharedPreferences("coros_metrics", Context.MODE_PRIVATE).edit().putLong("last_sync", result.syncedAt).apply()
+                                    message = buildString {
+                                        append("Синхронизация завершена.\\nПолучено показателей: ").append(result.saved)
+                                        if (result.errors.isNotEmpty()) append("\\n\\nОшибки:\\n").append(result.errors.joinToString("\\n"))
+                                    }
+                                } catch (e: Exception) {
+                                    message = "Не удалось синхронизировать COROS: ${e.message ?: e.javaClass.simpleName}"
+                                } finally { corosMetricsSyncing = false }
+                            }
+                        }, enabled = !corosMetricsSyncing) {
+                            if (corosMetricsSyncing) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                            else Icon(Icons.Default.Refresh, contentDescription = "Синхронизировать физические показатели", tint = AccentBlue)
+                        }
+                    }
                     if (tab == 1 && selectedWorkout == null && corosConnected) {
                         IconButton(onClick = {
                             if (!corosSyncing) scope.launch {
