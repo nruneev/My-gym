@@ -861,7 +861,7 @@ private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, showDeleteCo
                                         Modifier.weight(1f), style = MaterialTheme.typography.bodySmall
                                     )
                                     Text(set.reps?.toString() ?: "—", Modifier.weight(0.7f), style = MaterialTheme.typography.bodySmall)
-                                    TextButton(onClick = { editingSet = set }, modifier = Modifier.width(76.dp), contentPadding = PaddingValues(0.dp)) {
+                                    TextButton(onClick = { editingSet = set; showAddSet = true }, modifier = Modifier.width(76.dp), contentPadding = PaddingValues(0.dp)) {
                                         Text("Изменить", style = MaterialTheme.typography.labelSmall)
                                     }
                                 }
@@ -1004,24 +1004,26 @@ private fun AddWorkoutSetDialog(
                 Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                ExposedDropdownMenuBox(
-                    expanded = expanded,
-                    onExpandedChange = { expanded = it }
-                ) {
+                Box(Modifier.fillMaxWidth()) {
                     OutlinedTextField(
                         value = selectedExercise?.name ?: "",
                         onValueChange = {},
                         readOnly = true,
                         label = { Text("Упражнение") },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                        modifier = Modifier.menuAnchor().fillMaxWidth(),
+                        trailingIcon = {
+                            TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                                Text(if (expanded) "▲" else "▼")
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded },
                         singleLine = true
                     )
-                    ExposedDropdownMenu(
+                    DropdownMenu(
                         expanded = expanded,
-                        onDismissRequest = { expanded = false }
+                        onDismissRequest = { expanded = false },
+                        modifier = Modifier.widthIn(min = 280.dp, max = 320.dp).heightIn(max = 360.dp)
                     ) {
-                        Column(Modifier.width(320.dp).heightIn(max = 300.dp).padding(8.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(8.dp)) {
                             OutlinedTextField(
                                 value = search,
                                 onValueChange = { search = it },
@@ -1029,8 +1031,10 @@ private fun AddWorkoutSetDialog(
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
-                            LazyColumn(Modifier.heightIn(max = 230.dp)) {
-                                items(filteredExercises, key = { it.id }) { exercise ->
+                            Column(
+                                Modifier.fillMaxWidth().heightIn(max = 280.dp).verticalScroll(rememberScrollState())
+                            ) {
+                                filteredExercises.forEach { exercise ->
                                     DropdownMenuItem(
                                         text = { Text(exercise.name) },
                                         onClick = {
@@ -1041,7 +1045,7 @@ private fun AddWorkoutSetDialog(
                                     )
                                 }
                                 if (filteredExercises.isEmpty()) {
-                                    item { Text("Ничего не найдено", Modifier.padding(12.dp), color = Muted) }
+                                    Text("Ничего не найдено", Modifier.padding(12.dp), color = Muted)
                                 }
                             }
                         }
