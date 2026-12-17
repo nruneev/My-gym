@@ -149,6 +149,7 @@ private fun MyGymApp() {
     var filterSport by remember { mutableStateOf("Все") }
     var message by remember { mutableStateOf<String?>(null) }
     var corosConnected by remember { mutableStateOf(CorosAuthManager.isConnected(context)) }
+    var corosLoginLoading by remember { mutableStateOf(false) }
     var corosSyncing by remember { mutableStateOf(false) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     var selectedMetric by remember { mutableStateOf("Длительность") }
@@ -366,16 +367,22 @@ private fun MyGymApp() {
                         onBackup = { backupLauncher.launch("mygym-backup-${System.currentTimeMillis()}.zip") },
                         onRestore = { restoreLauncher.launch(arrayOf("application/zip", "application/octet-stream")) },
                         corosConnected = corosConnected,
+                        corosLoginLoading = corosLoginLoading,
                         onConnectCoros = {
-                            scope.launch {
-                                runCatching {
-                                    val auth = CorosAuthManager.startLogin(context)
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(auth.authorizationUrl)))
-                                    CorosAuthManager.finishLogin(context)
-                                    corosConnected = true
-                                    if (Build.VERSION.SDK_INT >= 33) notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                    message = "Аккаунт COROS успешно подключён"
-                                }.onFailure { message = "Не удалось подключить COROS: ${it.message}" }
+                            if (!corosLoginLoading) scope.launch {
+                                corosLoginLoading = true
+                                try {
+                                    runCatching {
+                                        val auth = CorosAuthManager.startLogin(context)
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(auth.authorizationUrl)))
+                                        CorosAuthManager.finishLogin(context)
+                                        corosConnected = true
+                                        if (Build.VERSION.SDK_INT >= 33) notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        message = "Аккаунт COROS успешно подключён"
+                                    }.onFailure { message = "Не удалось подключить COROS: ${it.message}" }
+                                } finally {
+                                    corosLoginLoading = false
+                                }
                             }
                         },
                         onDisconnectCoros = { CorosSyncWorker.cancel(context); CorosAuthManager.disconnect(context); corosConnected = false }
@@ -872,6 +879,7 @@ private fun SettingsScreen(
     onBackup: () -> Unit,
     onRestore: () -> Unit,
     corosConnected: Boolean,
+    corosLoginLoading: Boolean,
     onConnectCoros: () -> Unit,
     onDisconnectCoros: () -> Unit
  ) {
@@ -904,7 +912,23 @@ private fun SettingsScreen(
                     if (corosConnected) {
                         OutlinedButton(onClick = onDisconnectCoros, modifier = Modifier.fillMaxWidth()) { Text("Отключить COROS") }
                     } else {
-                        Button(onClick = onConnectCoros, modifier = Modifier.fillMaxWidth()) { Text("Подключить COROS") }
+                        Button(
+                            onClick = onConnectCoros,
+                            enabled = !corosLoginLoading,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            if (corosLoginLoading) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text("Подключение...")
+                            } else {
+                                Text("Подключить COROS")
+                            }
+                        }
                     }
                 }
             }
