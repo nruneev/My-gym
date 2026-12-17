@@ -663,7 +663,7 @@ private fun StatisticsScreen(
                 )
             }
             item {
-                StrengthVolumeStatisticsCard(
+                StrengthMaxWeightStatisticsCard(
                     exercises = exercises,
                     workouts = workouts,
                     sets = allSets,
@@ -677,7 +677,7 @@ private fun StatisticsScreen(
 
 
 @Composable
-private fun StrengthVolumeStatisticsCard(
+private fun StrengthMaxWeightStatisticsCard(
     exercises: List<ExerciseEntity>,
     workouts: List<WorkoutEntity>,
     sets: List<ExerciseSetEntity>,
@@ -690,12 +690,12 @@ private fun StrengthVolumeStatisticsCard(
     val workoutById = workouts.associateBy { it.id }
     val points = remember(selectedId, sets, workouts) {
         sets.asSequence()
-            .filter { it.exerciseId == selectedId && it.kind == "Основной" && it.weightKg != null && it.reps != null && it.reps > 0 }
+            .filter { it.exerciseId == selectedId && it.kind == "Основной" && it.weightKg != null && it.weightKg > 0.0 }
             .groupBy { it.workoutId }
             .mapNotNull { (workoutId, workoutSets) ->
                 val workout = workoutById[workoutId] ?: return@mapNotNull null
-                val tonnage = workoutSets.sumOf { (it.weightKg ?: 0.0) * (it.reps ?: 0) }
-                if (tonnage <= 0.0) null else workout.startTime to tonnage
+                val maxWeight = workoutSets.maxOfOrNull { it.weightKg ?: 0.0 } ?: 0.0
+                if (maxWeight <= 0.0) null else workout.startTime to maxWeight
             }
             .sortedBy { it.first }
     }
@@ -706,7 +706,7 @@ private fun StrengthVolumeStatisticsCard(
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel, contentColor = Ink)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Силовые тренировки", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-            Text("Объём нагрузки по упражнению", color = Muted, style = MaterialTheme.typography.bodySmall)
+            Text("Максимальный вес за тренировку", color = Muted, style = MaterialTheme.typography.bodySmall)
             Box(Modifier.fillMaxWidth()) {
                 OutlinedButton(onClick = { menuExpanded = true }, modifier = Modifier.fillMaxWidth()) {
                     Text(selectedExercise?.name ?: "Выбрать упражнение", modifier = Modifier.weight(1f), textAlign = TextAlign.Start)
@@ -723,10 +723,10 @@ private fun StrengthVolumeStatisticsCard(
             }
             if (displayPoints.isEmpty()) {
                 Box(Modifier.fillMaxWidth().height(150.dp), contentAlignment = Alignment.Center) {
-                    Text("Пока нет рабочих подходов с указанными весом и повторениями", color = Muted, textAlign = TextAlign.Center)
+                    Text("Пока нет рабочих подходов с указанным весом", color = Muted, textAlign = TextAlign.Center)
                 }
             } else {
-                Text("Тоннаж за тренировку · ${units.weight}", color = Muted, style = MaterialTheme.typography.labelSmall)
+                Text("Максимальный вес · ${units.weight}", color = Muted, style = MaterialTheme.typography.labelSmall)
                 Canvas(Modifier.fillMaxWidth().height(170.dp)) {
                     val left = 34.dp.toPx()
                     val right = 10.dp.toPx()
@@ -760,7 +760,7 @@ private fun StrengthVolumeStatisticsCard(
                         Text(String.format(Locale.getDefault(), "%.1f %s", latest.second, units.weight), fontWeight = FontWeight.Bold)
                     }
                     Column(Modifier.weight(1f)) {
-                        Text("Максимум", color = Muted, style = MaterialTheme.typography.labelSmall)
+                        Text("Рекорд", color = Muted, style = MaterialTheme.typography.labelSmall)
                         Text(String.format(Locale.getDefault(), "%.1f %s", best.second, units.weight), fontWeight = FontWeight.Bold, color = Green)
                     }
                     Column(Modifier.weight(1f)) {
