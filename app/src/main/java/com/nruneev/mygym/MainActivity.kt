@@ -452,7 +452,7 @@ private fun MyGymApp() {
                         val workout = workouts.firstOrNull { it.id == selectedWorkout }
                         if (workout != null) WorkoutDetails(workout, dao, showDeleteConfirm = showWorkoutDeleteConfirm, onDeleteConfirmChange = { showWorkoutDeleteConfirm = it }, onMessage = { message = it }, onBack = { selectedWorkout = null }, onDeleted = { selectedWorkout = null; showWorkoutDeleteConfirm = false })
                     }
-                    tab == 0 -> StatisticsScreen(workouts, selectedMonth, { selectedMonth = selectedMonth.minusMonths(1) }, { selectedMonth = selectedMonth.plusMonths(1) })
+                    tab == 0 -> StatisticsScreen(workouts, dao, selectedMonth, { selectedMonth = selectedMonth.minusMonths(1) }, { selectedMonth = selectedMonth.plusMonths(1) })
                     tab == 1 -> WorkoutsScreen(workouts, filterSport, { filterSport = it }, onOpen = { selectedWorkout = it }, onImport = { importLauncher.launch(arrayOf("application/octet-stream", "application/vnd.ant.fit", "*/*")) }, onAdd = { showAddWorkout = true })
                     tab == 2 -> ExercisesScreen(exercises, workouts, onAdd = { showAddExercise = true })
                     tab == 3 -> ProfileScreen(metrics = metrics, onAdd = { showMetric = true })
@@ -531,8 +531,12 @@ private fun MyGymApp() {
 
 @Composable
 private fun StatisticsScreen(
-    workouts: List<WorkoutEntity>, month: YearMonth, previous: () -> Unit, next: () -> Unit,
+    workouts: List<WorkoutEntity>, dao: WorkoutDao, month: YearMonth, previous: () -> Unit, next: () -> Unit,
  ) {
+    val exercises by dao.observeExercises().collectAsState(initial = emptyList())
+    val allSets by dao.observeExerciseSets().collectAsState(initial = emptyList())
+    var selectedStrengthExercise by remember { mutableStateOf<String?>(null) }
+
     val monthWorkouts = workouts.filter { YearMonth.from(Instant.ofEpochMilli(it.startTime).atZone(ZoneId.systemDefault())) == month }
     val activeByDay = workouts.filter { it.activeSeconds > 0 }.groupBy {
         Instant.ofEpochMilli(it.startTime).atZone(ZoneId.systemDefault()).toLocalDate()
@@ -655,6 +659,15 @@ private fun StatisticsScreen(
                         sport to "${String.format(Locale.getDefault(), "%.1f", data.first)} | ${data.second} тренировок"
                     },
                     emptyMessage = "Добавляй RPE к тренировкам, чтобы увидеть распределение"
+                )
+            }
+            item {
+                StrengthVolumeStatisticsCard(
+                    exercises = exercises,
+                    workouts = workouts,
+                    sets = allSets,
+                    selectedExerciseId = selectedStrengthExercise,
+                    onExerciseSelected = { selectedStrengthExercise = it }
                 )
             }
          }
