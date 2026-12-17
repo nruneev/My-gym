@@ -1521,9 +1521,9 @@ private fun ProfileScreen(
                     Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(group, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                            val available = keys.filter { key -> metrics.any { it.metricKey == key && it.source == "COROS" } }
+                            val available = keys.filter { key -> metrics.any { it.metricKey == key } }
                             if (available.isEmpty()) Text("Пока нет данных. Выполни синхронизацию COROS.", color = Muted, style = MaterialTheme.typography.bodySmall)
-                            available.forEach { key -> MetricValueRow(key, metrics.filter { it.metricKey == key && it.source == "COROS" }.sortedBy { it.effectiveAt }, units) }
+                            available.forEach { key -> MetricValueRow(key, metrics.filter { it.metricKey == key }.sortedBy { it.effectiveAt }, units) }
                         }
                     }
                 }
