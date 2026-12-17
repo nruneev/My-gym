@@ -102,7 +102,7 @@ private fun sportColor(sport: String): Color =
 private fun activityShade(index: Int): Color =
     AccentBlue.copy(alpha = (1f - index * 0.13f).coerceIn(0.38f, 1f))
 
-private val metricOptions = listOf("Вес" to "кг", "Рост" to "см", "Пульс покоя" to "уд/мин", "Максимальный пульс" to "уд/мин", "FTP" to "Вт", "Размер ноги" to "EU")
+private val metricOptions = listOf("Вес" to "кг", "Рост" to "см", "Процент жира" to "%", "Мышечная масса" to "кг", "Максимальный пульс" to "уд/мин", "FTP" to "Вт", "Размер ноги" to "EU")
 private data class DisplayUnits(val distance: String = "км", val weight: String = "кг", val pool: String = "м") {
     companion object {
         fun load(context: Context): DisplayUnits {
@@ -228,6 +228,8 @@ private fun MyGymApp() {
     var message by remember { mutableStateOf<String?>(null) }
     var corosConnected by remember { mutableStateOf(CorosAuthManager.isConnected(context)) }
     var corosSyncing by remember { mutableStateOf(false) }
+    var corosMetricsSyncing by remember { mutableStateOf(false) }
+    var lastMetricsSync by remember { mutableStateOf(context.getSharedPreferences("coros_metrics", Context.MODE_PRIVATE).getLong("last_sync", 0L)) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     var selectedMetric by remember { mutableStateOf("Длительность") }
 
@@ -483,7 +485,29 @@ private fun MyGymApp() {
                     }
                     tab == 1 -> WorkoutsScreen(workouts, filterSport, { filterSport = it }, onOpen = { selectedWorkout = it }, onImport = { importLauncher.launch(arrayOf("application/octet-stream", "application/vnd.ant.fit", "*/*")) }, onAdd = { showAddWorkout = true })
                     tab == 2 -> ExercisesScreen(exercises, workouts, onAdd = { showAddExercise = true })
-                    tab == 3 -> ProfileScreen(metrics = metrics, corosConnected = corosConnected, onAdd = { showMetric = true })
+                    tab == 3 -> ProfileScreen(
+                        metrics = metrics,
+                        corosConnected = corosConnected,
+                        syncing = corosMetricsSyncing,
+                        lastSync = lastMetricsSync,
+                        onAdd = { showMetric = true },
+                        onSync = {
+                            if (!corosMetricsSyncing && corosConnected) scope.launch {
+                                corosMetricsSyncing = true
+                                try {
+                                    val result = CorosMetricsSync.sync(context, dao)
+                                    lastMetricsSync = result.syncedAt
+                                    context.getSharedPreferences("coros_metrics", Context.MODE_PRIVATE).edit().putLong("last_sync", result.syncedAt).apply()
+                                    message = buildString {
+                                        append("Синхронизация завершена.\nПолучено показателей: ").append(result.saved)
+                                        if (result.errors.isNotEmpty()) append("\n\nОшибки:\n").append(result.errors.joinToString("\n"))
+                                    }
+                                } catch (e: Exception) {
+                                    message = "Не удалось синхронизировать COROS: ${e.message ?: e.javaClass.simpleName}"
+                                } finally { corosMetricsSyncing = false }
+                            }
+                        }
+                    )
                     else -> SettingsScreen(
                         units = displayUnits,
                         onUnitsChange = { updated ->
