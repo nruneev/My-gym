@@ -425,7 +425,7 @@ private fun MyGymApp() {
         scope.launch { dao.upsertMetric(ProfileMetricEntity(metricKey = key, value = value, unit = unit, effectiveAt = System.currentTimeMillis())); showMetric = false }
     })
     message?.let { msg ->
-        AlertDialog(onDismissRequest = { message = null }, title = { Text("My Gym") }, text = { Text(msg, modifier = Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) }, confirmButton = { TextButton(onClick = { message = null }) { Text("ОК") } })
+        AlertDialog(onDismissRequest = { message = null }, title = { Text("Rigeqy") }, text = { Text(msg, modifier = Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) }, confirmButton = { TextButton(onClick = { message = null }) { Text("ОК") } })
     }
         }
 }
