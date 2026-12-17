@@ -51,6 +51,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -452,7 +453,7 @@ private fun MyGymApp() {
                         val workout = workouts.firstOrNull { it.id == selectedWorkout }
                         if (workout != null) WorkoutDetails(workout, dao, showDeleteConfirm = showWorkoutDeleteConfirm, onDeleteConfirmChange = { showWorkoutDeleteConfirm = it }, onMessage = { message = it }, onBack = { selectedWorkout = null }, onDeleted = { selectedWorkout = null; showWorkoutDeleteConfirm = false })
                     }
-                    tab == 0 -> StatisticsScreen(workouts, selectedMonth, { selectedMonth = selectedMonth.minusMonths(1) }, { selectedMonth = selectedMonth.plusMonths(1) })
+                    tab == 0 -> StatisticsScreen(workouts, dao, selectedMonth, { selectedMonth = selectedMonth.minusMonths(1) }, { selectedMonth = selectedMonth.plusMonths(1) })
                     tab == 1 -> WorkoutsScreen(workouts, filterSport, { filterSport = it }, onOpen = { selectedWorkout = it }, onImport = { importLauncher.launch(arrayOf("application/octet-stream", "application/vnd.ant.fit", "*/*")) }, onAdd = { showAddWorkout = true })
                     tab == 2 -> ExercisesScreen(exercises, workouts, onAdd = { showAddExercise = true })
                     tab == 3 -> ProfileScreen(metrics = metrics, onAdd = { showMetric = true })
@@ -531,8 +532,12 @@ private fun MyGymApp() {
 
 @Composable
 private fun StatisticsScreen(
-    workouts: List<WorkoutEntity>, month: YearMonth, previous: () -> Unit, next: () -> Unit,
+    workouts: List<WorkoutEntity>, dao: WorkoutDao, month: YearMonth, previous: () -> Unit, next: () -> Unit,
  ) {
+    val exercises by dao.observeExercises().collectAsState(initial = emptyList())
+    val allSets by dao.observeExerciseSets().collectAsState(initial = emptyList())
+    var selectedStrengthExercise by remember { mutableStateOf<String?>(null) }
+
     val monthWorkouts = workouts.filter { YearMonth.from(Instant.ofEpochMilli(it.startTime).atZone(ZoneId.systemDefault())) == month }
     val activeByDay = workouts.filter { it.activeSeconds > 0 }.groupBy {
         Instant.ofEpochMilli(it.startTime).atZone(ZoneId.systemDefault()).toLocalDate()
@@ -657,7 +662,114 @@ private fun StatisticsScreen(
                     emptyMessage = "Добавляй RPE к тренировкам, чтобы увидеть распределение"
                 )
             }
+            item {
+                StrengthVolumeStatisticsCard(
+                    exercises = exercises,
+                    workouts = workouts,
+                    sets = allSets,
+                    selectedExerciseId = selectedStrengthExercise,
+                    onExerciseSelected = { selectedStrengthExercise = it }
+                )
+            }
          }
+    }
+}
+
+
+@Composable
+private fun StrengthVolumeStatisticsCard(
+    exercises: List<ExerciseEntity>,
+    workouts: List<WorkoutEntity>,
+    sets: List<ExerciseSetEntity>,
+    selectedExerciseId: String?,
+    onExerciseSelected: (String) -> Unit
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+    val selectedId = selectedExerciseId ?: exercises.firstOrNull()?.id
+    val selectedExercise = exercises.firstOrNull { it.id == selectedId }
+    val workoutById = workouts.associateBy { it.id }
+    val points = remember(selectedId, sets, workouts) {
+        sets.asSequence()
+            .filter { it.exerciseId == selectedId && it.kind == "Основной" && it.weightKg != null && it.reps != null && it.reps > 0 }
+            .groupBy { it.workoutId }
+            .mapNotNull { (workoutId, workoutSets) ->
+                val workout = workoutById[workoutId] ?: return@mapNotNull null
+                val tonnage = workoutSets.sumOf { (it.weightKg ?: 0.0) * (it.reps ?: 0) }
+                if (tonnage <= 0.0) null else workout.startTime to tonnage
+            }
+            .sortedBy { it.first }
+    }
+    val units = LocalDisplayUnits.current
+    val displayPoints = points.map { it.first to weightValue(it.second, units) }
+    val maxValue = displayPoints.maxOfOrNull { it.second } ?: 0.0
+
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel, contentColor = Ink)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Силовые тренировки", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+            Text("Объём нагрузки по упражнению", color = Muted, style = MaterialTheme.typography.bodySmall)
+            Box(Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = { menuExpanded = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(selectedExercise?.name ?: "Выбрать упражнение", modifier = Modifier.weight(1f), textAlign = TextAlign.Start)
+                    Text("⌄")
+                }
+                DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                    exercises.forEach { exercise ->
+                        DropdownMenuItem(text = { Text(exercise.name) }, onClick = {
+                            onExerciseSelected(exercise.id)
+                            menuExpanded = false
+                        })
+                    }
+                }
+            }
+            if (displayPoints.isEmpty()) {
+                Box(Modifier.fillMaxWidth().height(150.dp), contentAlignment = Alignment.Center) {
+                    Text("Пока нет рабочих подходов с указанными весом и повторениями", color = Muted, textAlign = TextAlign.Center)
+                }
+            } else {
+                Text("Тоннаж за тренировку · ${units.weight}", color = Muted, style = MaterialTheme.typography.labelSmall)
+                Canvas(Modifier.fillMaxWidth().height(170.dp)) {
+                    val left = 34.dp.toPx()
+                    val right = 10.dp.toPx()
+                    val top = 12.dp.toPx()
+                    val bottom = 12.dp.toPx()
+                    val chartWidth = (size.width - left - right).coerceAtLeast(1f)
+                    val chartHeight = (size.height - top - bottom).coerceAtLeast(1f)
+                    val ceiling = (maxValue * 1.15).coerceAtLeast(1.0)
+                    for (i in 0..3) {
+                        val y = top + chartHeight * i / 3f
+                        drawLine(Muted.copy(alpha = 0.20f), Offset(left, y), Offset(size.width - right, y), 1.dp.toPx())
+                    }
+                    val coords = displayPoints.mapIndexed { index, item ->
+                        val x = if (displayPoints.size == 1) left + chartWidth / 2f
+                            else left + chartWidth * index / (displayPoints.size - 1).toFloat()
+                        val y = top + chartHeight * (1f - (item.second / ceiling).toFloat())
+                        Offset(x, y)
+                    }
+                    coords.zipWithNext().forEach { (from, to) -> drawLine(AccentBlue, from, to, strokeWidth = 3.dp.toPx()) }
+                    coords.forEach { point -> drawCircle(AccentBlue, radius = 4.dp.toPx(), center = point) }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(DateTimeFormatter.ofPattern("dd.MM.yy").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(displayPoints.first().first)), color = Muted, style = MaterialTheme.typography.labelSmall)
+                    if (displayPoints.size > 1) Text(DateTimeFormatter.ofPattern("dd.MM.yy").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(displayPoints.last().first)), color = Muted, style = MaterialTheme.typography.labelSmall)
+                }
+                val latest = displayPoints.last()
+                val best = displayPoints.maxByOrNull { it.second }!!
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Последняя тренировка", color = Muted, style = MaterialTheme.typography.labelSmall)
+                        Text(String.format(Locale.getDefault(), "%.1f %s", latest.second, units.weight), fontWeight = FontWeight.Bold)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text("Максимум", color = Muted, style = MaterialTheme.typography.labelSmall)
+                        Text(String.format(Locale.getDefault(), "%.1f %s", best.second, units.weight), fontWeight = FontWeight.Bold, color = Green)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text("Тренировок", color = Muted, style = MaterialTheme.typography.labelSmall)
+                        Text(displayPoints.size.toString(), fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
     }
 }
 
