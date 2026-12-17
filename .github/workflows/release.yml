@@ -2,7 +2,7 @@ name: Rigeqy signed release
 on:
   push:
     branches:
-      - "release/rigeqy-1.0.2"
+      - "release/rigeqy-1.0.3"
     tags:
       - "v*"
 permissions:

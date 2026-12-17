@@ -67,3 +67,10 @@ data class ProfileMetricEntity(
     val unit: String,
     val effectiveAt: Long
 )
+
+
+@Entity(tableName = "deleted_workouts")
+data class DeletedWorkoutEntity(
+    @PrimaryKey val sourceKey: String,
+    val deletedAt: Long
+)

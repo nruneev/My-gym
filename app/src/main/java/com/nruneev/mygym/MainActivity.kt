@@ -142,6 +142,7 @@ private fun MyGymApp() {
     var displayUnits by remember { mutableStateOf(DisplayUnits.load(context)) }
     var tab by remember { mutableIntStateOf(0) }
     var selectedWorkout by remember { mutableStateOf<String?>(null) }
+    var showWorkoutDeleteConfirm by remember { mutableStateOf(false) }
     var showAddWorkout by remember { mutableStateOf(false) }
     var showAddExercise by remember { mutableStateOf(false) }
     var showMetric by remember { mutableStateOf(false) }
@@ -346,12 +347,12 @@ private fun MyGymApp() {
                         }
                     }
                     if (tab == 2) IconButton(onClick = { showAddExercise = true }) { Icon(Icons.Default.Add, "Добавить упражнение") }
-                    if (selectedWorkout != null) IconButton(onClick = { selectedWorkout = null }) { Icon(Icons.Default.ArrowBack, "Назад") }
+                    if (selectedWorkout != null) IconButton(onClick = { showWorkoutDeleteConfirm = true }) { Icon(Icons.Default.Delete, "Удалить тренировку", tint = AccentRed) }
                 }
                 when {
                     selectedWorkout != null -> {
                         val workout = workouts.firstOrNull { it.id == selectedWorkout }
-                        if (workout != null) WorkoutDetails(workout, dao, onMessage = { message = it }, onBack = { selectedWorkout = null })
+                        if (workout != null) WorkoutDetails(workout, dao, showDeleteConfirm = showWorkoutDeleteConfirm, onDeleteConfirmChange = { showWorkoutDeleteConfirm = it }, onMessage = { message = it }, onBack = { selectedWorkout = null }, onDeleted = { selectedWorkout = null; showWorkoutDeleteConfirm = false })
                     }
                     tab == 0 -> StatisticsScreen(workouts, selectedMonth, { selectedMonth = selectedMonth.minusMonths(1) }, { selectedMonth = selectedMonth.plusMonths(1) })
                     tab == 1 -> WorkoutsScreen(workouts, filterSport, { filterSport = it }, onOpen = { selectedWorkout = it }, onImport = { importLauncher.launch(arrayOf("application/octet-stream", "application/vnd.ant.fit", "*/*")) }, onAdd = { showAddWorkout = true })
@@ -431,7 +432,7 @@ private fun MyGymApp() {
         scope.launch { dao.upsertMetric(ProfileMetricEntity(metricKey = key, value = value, unit = unit, effectiveAt = System.currentTimeMillis())); showMetric = false }
     })
     message?.let { msg ->
-        AlertDialog(onDismissRequest = { message = null }, title = { Text("My Gym") }, text = { Text(msg, modifier = Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) }, confirmButton = { TextButton(onClick = { message = null }) { Text("ОК") } })
+        AlertDialog(onDismissRequest = { message = null }, title = { Text("Rigeqy") }, text = { Text(msg, modifier = Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) }, confirmButton = { TextButton(onClick = { message = null }) { Text("ОК") } })
     }
         }
 }
@@ -655,7 +656,7 @@ private fun WorkoutsScreen(workouts: List<WorkoutEntity>, filter: String, onFilt
 }
 
 @Composable
-private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, onMessage: (String) -> Unit, onBack: () -> Unit) {
+private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, showDeleteConfirm: Boolean, onDeleteConfirmChange: (Boolean) -> Unit, onMessage: (String) -> Unit, onBack: () -> Unit, onDeleted: () -> Unit) {
     val units = LocalDisplayUnits.current
     val scope = rememberCoroutineScope()
     var currentWorkout by remember(workout.id) { mutableStateOf(workout) }
@@ -798,6 +799,37 @@ private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, onMessage: (
             }
         }) { Text("Сохранить") } },
         dismissButton = { TextButton(onClick = { showRpe = false }) { Text("Отмена") } }
+    )
+    if (showDeleteConfirm) AlertDialog(
+        onDismissRequest = { onDeleteConfirmChange(false) },
+        title = { Text("Удалить тренировку?") },
+        text = {
+            Text(
+                "${currentWorkout.sport} · " +
+                    DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(ZoneId.systemDefault())
+                        .format(Instant.ofEpochMilli(currentWorkout.startTime)) +
+                    "\nБудут удалены все данные тренировки, включая графики и подходы. Это действие нельзя отменить."
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    scope.launch {
+                        val corosKey = currentWorkout.sourceKey.takeIf {
+                            currentWorkout.source.equals("COROS", ignoreCase = true)
+                        }
+                        dao.deleteWorkoutAndRelated(currentWorkout.id, corosKey)
+                        onDeleteConfirmChange(false)
+                        onDeleted()
+                        onMessage("Тренировка удалена")
+                    }
+                },
+                colors = ButtonDefaults.textButtonColors(contentColor = AccentRed)
+            ) { Text("Удалить") }
+        },
+        dismissButton = {
+            TextButton(onClick = { onDeleteConfirmChange(false) }) { Text("Отмена") }
+        }
     )
 }
 
@@ -982,11 +1014,23 @@ private fun AddWorkoutDialog(onDismiss: () -> Unit, onSave: (String, Long, Int, 
     var notes by remember { mutableStateOf("") }
     var dateMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var showDatePicker by remember { mutableStateOf(false) }
+    var showTimePicker by remember { mutableStateOf(false) }
+    val initialLocalDateTime = Instant.ofEpochMilli(dateMillis).atZone(ZoneId.systemDefault())
     val datePickerState = rememberDatePickerState(initialSelectedDateMillis = dateMillis)
+    val timePickerState = rememberTimePickerState(
+        initialHour = initialLocalDateTime.hour,
+        initialMinute = initialLocalDateTime.minute,
+        is24Hour = true
+    )
     AlertDialog(onDismissRequest = onDismiss, title = { Text("Новая тренировка") }, text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { showDatePicker = true }) {
-                Text("Дата: " + DateTimeFormatter.ofPattern("dd.MM.yyyy").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(dateMillis)))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { showDatePicker = true }, modifier = Modifier.weight(1f)) {
+                    Text("Дата: " + DateTimeFormatter.ofPattern("dd.MM.yyyy").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(dateMillis)))
+                }
+                OutlinedButton(onClick = { showTimePicker = true }, modifier = Modifier.weight(1f)) {
+                    Text("Время: " + DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(dateMillis)))
+                }
             }
             sports.forEach { s -> Row(verticalAlignment = Alignment.CenterVertically) { RadioButton(selected = sport == s, onClick = { sport = s }); Text(s) } }
             OutlinedTextField(duration, { duration = it.filter(Char::isDigit) }, label = { Text("Активное время, мин") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
@@ -1001,9 +1045,29 @@ private fun AddWorkoutDialog(onDismiss: () -> Unit, onSave: (String, Long, Int, 
     }) { Text("Сохранить") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } })
     if (showDatePicker) DatePickerDialog(
         onDismissRequest = { showDatePicker = false },
-        confirmButton = { TextButton(onClick = { datePickerState.selectedDateMillis?.let { selected -> dateMillis = Instant.ofEpochMilli(selected).atZone(ZoneOffset.UTC).toLocalDate().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli() }; showDatePicker = false }) { Text("Выбрать") } },
+        confirmButton = { TextButton(onClick = {
+            datePickerState.selectedDateMillis?.let { selected ->
+                val zone = ZoneId.systemDefault()
+                val selectedDate = Instant.ofEpochMilli(selected).atZone(ZoneOffset.UTC).toLocalDate()
+                val currentTime = Instant.ofEpochMilli(dateMillis).atZone(zone).toLocalTime()
+                dateMillis = selectedDate.atTime(currentTime).atZone(zone).toInstant().toEpochMilli()
+            }
+            showDatePicker = false
+        }) { Text("Выбрать") } },
         dismissButton = { TextButton(onClick = { showDatePicker = false }) { Text("Отмена") } }
     ) { DatePicker(state = datePickerState) }
+    if (showTimePicker) AlertDialog(
+        onDismissRequest = { showTimePicker = false },
+        title = { Text("Время тренировки") },
+        text = { TimePicker(state = timePickerState) },
+        confirmButton = { TextButton(onClick = {
+            val zone = ZoneId.systemDefault()
+            val localDate = Instant.ofEpochMilli(dateMillis).atZone(zone).toLocalDate()
+            dateMillis = localDate.atTime(timePickerState.hour, timePickerState.minute).atZone(zone).toInstant().toEpochMilli()
+            showTimePicker = false
+        }) { Text("Выбрать") } },
+        dismissButton = { TextButton(onClick = { showTimePicker = false }) { Text("Отмена") } }
+    )
 }
 
 @Composable
