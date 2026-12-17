@@ -482,7 +482,7 @@ private fun MyGymApp() {
                     }
                     tab == 1 -> WorkoutsScreen(workouts, filterSport, { filterSport = it }, onOpen = { selectedWorkout = it }, onImport = { importLauncher.launch(arrayOf("application/octet-stream", "application/vnd.ant.fit", "*/*")) }, onAdd = { showAddWorkout = true })
                     tab == 2 -> ExercisesScreen(exercises, workouts, onAdd = { showAddExercise = true })
-                    tab == 3 -> ProfileScreen(metrics = metrics, onAdd = { showMetric = true })
+                    tab == 3 -> ProfileScreen(metrics = metrics, corosConnected = corosConnected, onAdd = { showMetric = true })
                     else -> SettingsScreen(
                         units = displayUnits,
                         onUnitsChange = { updated ->
@@ -1441,11 +1441,17 @@ private fun ExercisesScreen(exercises: List<ExerciseEntity>, workouts: List<Work
 }
 
 @Composable
+@Composable
 private fun ProfileScreen(
     metrics: List<ProfileMetricEntity>,
+    corosConnected: Boolean,
     onAdd: () -> Unit,
 ) {
     val units = LocalDisplayUnits.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var diagnosticsRunning by remember { mutableStateOf(false) }
+    var diagnosticsResult by remember { mutableStateOf("") }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
@@ -1471,6 +1477,89 @@ private fun ProfileScreen(
                     if (latest != null) {
                         val v = if (key == "Вес") weightValue(latest.value, units) else latest.value
                         Text(String.format(Locale.getDefault(), "%.1f", v), color = Green, style = MaterialTheme.typography.titleLarge)
+                    }
+                }
+            }
+        }
+        item {
+            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Проверка COROS", fontWeight = FontWeight.Bold)
+                    Text(
+                        if (corosConnected) "Проверим доступные инструменты и чтение физических показателей. Данные не будут изменены или сохранены в Rigeqy."
+                        else "Для диагностики сначала подключи аккаунт COROS в разделе «Ещё» → «Настройки».",
+                        color = Muted,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Button(
+                        onClick = {
+                            if (!diagnosticsRunning) scope.launch {
+                                diagnosticsRunning = true
+                                diagnosticsResult = ""
+                                val today = java.time.LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE)
+                                val tasks = listOf(
+                                    "Ежедневные показатели" to ("queryDailyHealthData" to JSONObject().put("days", 7)),
+                                    "История веса" to ("queryDailyHealthData" to JSONObject().put("days", 30).put("metrics", "weight")),
+                                    "HRV за последние дни" to ("querySleepHrv" to JSONObject().put("days", 7)),
+                                    "Сон за последние дни" to ("querySleepOverview" to JSONObject().put("days", 7)),
+                                    "Показатели EvoLab" to ("queryEvoLab" to JSONObject().put("section", "overview")),
+                                    "Личные рекорды бега" to ("queryPersonalRecords" to JSONObject().put("sport", "run")),
+                                    "Личные рекорды велосипеда" to ("queryPersonalRecords" to JSONObject().put("sport", "cycle"))
+                                )
+                                val output = StringBuilder()
+                                try {
+                                    val tools = CorosAuthManager.listTools(context)
+                                    val toolArray = tools.optJSONObject("result")?.optJSONArray("tools")
+                                        ?: tools.optJSONArray("tools")
+                                    output.append("ДОСТУПНЫЕ ИНСТРУМЕНТЫ COROS\n")
+                                    if (toolArray != null) {
+                                        for (i in 0 until toolArray.length()) {
+                                            val item = toolArray.optJSONObject(i) ?: continue
+                                            val name = item.optString("name")
+                                            if (name.isNotBlank()) output.append("• ").append(name).append("\n")
+                                        }
+                                    } else output.append(tools.toString(2)).append("\n")
+                                    output.append("\nПРОВЕРКА ПОКАЗАТЕЛЕЙ\n")
+                                    for ((label, call) in tasks) {
+                                        output.append("\n--- ").append(label).append(" ---\n")
+                                        try {
+                                            val response = CorosAuthManager.callTool(context, call.first, call.second)
+                                            val content = response.optJSONArray("content")
+                                            val rendered = if (content != null) {
+                                                (0 until content.length()).mapNotNull { idx ->
+                                                    val item = content.optJSONObject(idx)
+                                                    item?.optString("text")?.takeIf { it.isNotBlank() } ?: item?.toString()
+                                                }.joinToString("\n")
+                                            } else response.toString(2)
+                                            output.append(rendered.ifBlank { response.toString(2) }.take(5000))
+                                        } catch (e: Exception) {
+                                            output.append("Ошибка: ").append(e.message ?: e.javaClass.simpleName)
+                                        }
+                                        output.append("\n")
+                                    }
+                                    output.append("\nДата проверки: ").append(today)
+                                } catch (e: Exception) {
+                                    output.append("Не удалось выполнить диагностику: ").append(e.message ?: e.javaClass.simpleName)
+                                }
+                                diagnosticsResult = output.toString()
+                                diagnosticsRunning = false
+                            }
+                        },
+                        enabled = corosConnected && !diagnosticsRunning,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (diagnosticsRunning) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        else Text("Проверить данные COROS")
+                    }
+                    if (diagnosticsResult.isNotBlank()) {
+                        HorizontalDivider(color = Muted.copy(alpha = 0.25f))
+                        Text("Результат диагностики", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            diagnosticsResult,
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                            color = Muted,
+                            style = MaterialTheme.typography.bodySmall
+                        )
                     }
                 }
             }
