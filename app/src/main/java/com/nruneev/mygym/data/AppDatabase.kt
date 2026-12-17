@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [WorkoutEntity::class, WorkoutSampleEntity::class, ExerciseEntity::class, ExerciseSetEntity::class, ProfileMetricEntity::class, DeletedWorkoutEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -23,10 +23,19 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE profile_metrics ADD COLUMN source TEXT NOT NULL DEFAULT 'MANUAL'")
+                database.execSQL("ALTER TABLE profile_metrics ADD COLUMN sourceKey TEXT NOT NULL DEFAULT ''")
+                database.execSQL("UPDATE profile_metrics SET sourceKey = 'legacy-' || id")
+                database.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_profile_metrics_metricKey_source_sourceKey ON profile_metrics(metricKey, source, sourceKey)")
+            }
+        }
+
         @Volatile private var INSTANCE: AppDatabase? = null
         fun get(context: Context): AppDatabase = INSTANCE ?: synchronized(this) {
             INSTANCE ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "mygym.db")
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build().also { INSTANCE = it }
         }
         fun closeInstance() { synchronized(this) { INSTANCE?.close(); INSTANCE = null } }

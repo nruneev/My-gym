@@ -59,13 +59,15 @@ data class ExerciseSetEntity(
     val reps: Int? = null
 )
 
-@Entity(tableName = "profile_metrics", indices = [Index("metricKey"), Index("effectiveAt")])
+@Entity(tableName = "profile_metrics", indices = [Index("metricKey"), Index("effectiveAt"), Index(value = ["metricKey", "source", "sourceKey"], unique = true)])
 data class ProfileMetricEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val metricKey: String,
     val value: Double,
     val unit: String,
-    val effectiveAt: Long
+    val effectiveAt: Long,
+    val source: String = "MANUAL",
+    val sourceKey: String = ""
 )
 
 

@@ -102,7 +102,7 @@ private fun sportColor(sport: String): Color =
 private fun activityShade(index: Int): Color =
     AccentBlue.copy(alpha = (1f - index * 0.13f).coerceIn(0.38f, 1f))
 
-private val metricOptions = listOf("Вес" to "кг", "Рост" to "см", "Пульс покоя" to "уд/мин", "Максимальный пульс" to "уд/мин", "FTP" to "Вт", "Размер ноги" to "EU")
+private val metricOptions = listOf("Вес" to "кг", "Рост" to "см", "Процент жира" to "%", "Мышечная масса" to "кг", "Максимальный пульс" to "уд/мин", "FTP" to "Вт", "Размер ноги" to "EU")
 private data class DisplayUnits(val distance: String = "км", val weight: String = "кг", val pool: String = "м") {
     companion object {
         fun load(context: Context): DisplayUnits {
@@ -228,6 +228,8 @@ private fun MyGymApp() {
     var message by remember { mutableStateOf<String?>(null) }
     var corosConnected by remember { mutableStateOf(CorosAuthManager.isConnected(context)) }
     var corosSyncing by remember { mutableStateOf(false) }
+    var corosMetricsSyncing by remember { mutableStateOf(false) }
+    var lastMetricsSync by remember { mutableStateOf(context.getSharedPreferences("coros_metrics", Context.MODE_PRIVATE).getLong("last_sync", 0L)) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     var selectedMetric by remember { mutableStateOf("Длительность") }
 
@@ -483,7 +485,29 @@ private fun MyGymApp() {
                     }
                     tab == 1 -> WorkoutsScreen(workouts, filterSport, { filterSport = it }, onOpen = { selectedWorkout = it }, onImport = { importLauncher.launch(arrayOf("application/octet-stream", "application/vnd.ant.fit", "*/*")) }, onAdd = { showAddWorkout = true })
                     tab == 2 -> ExercisesScreen(exercises, workouts, onAdd = { showAddExercise = true })
-                    tab == 3 -> ProfileScreen(metrics = metrics, corosConnected = corosConnected, onAdd = { showMetric = true })
+                    tab == 3 -> ProfileScreen(
+                        metrics = metrics,
+                        corosConnected = corosConnected,
+                        syncing = corosMetricsSyncing,
+                        lastSync = lastMetricsSync,
+                        onAdd = { showMetric = true },
+                        onSync = {
+                            if (!corosMetricsSyncing && corosConnected) scope.launch {
+                                corosMetricsSyncing = true
+                                try {
+                                    val result = CorosMetricsSync.sync(context, dao)
+                                    lastMetricsSync = result.syncedAt
+                                    context.getSharedPreferences("coros_metrics", Context.MODE_PRIVATE).edit().putLong("last_sync", result.syncedAt).apply()
+                                    message = buildString {
+                                        append("Синхронизация завершена.\nПолучено показателей: ").append(result.saved)
+                                        if (result.errors.isNotEmpty()) append("\n\nОшибки:\n").append(result.errors.joinToString("\n"))
+                                    }
+                                } catch (e: Exception) {
+                                    message = "Не удалось синхронизировать COROS: ${e.message ?: e.javaClass.simpleName}"
+                                } finally { corosMetricsSyncing = false }
+                            }
+                        }
+                    )
                     else -> SettingsScreen(
                         units = displayUnits,
                         onUnitsChange = { updated ->
@@ -549,7 +573,7 @@ private fun MyGymApp() {
         }
     })
     if (showMetric) AddMetricDialog(onDismiss = { showMetric = false }, onSave = { key, value, unit ->
-        scope.launch { dao.upsertMetric(ProfileMetricEntity(metricKey = key, value = value, unit = unit, effectiveAt = System.currentTimeMillis())); showMetric = false }
+        scope.launch { dao.upsertMetric(ProfileMetricEntity(metricKey = key, value = value, unit = unit, effectiveAt = System.currentTimeMillis(), source = "MANUAL", sourceKey = UUID.randomUUID().toString())); showMetric = false }
     })
     message?.let { msg ->
         AlertDialog(onDismissRequest = { message = null }, title = { Text("Rigeqy") }, text = { Text(msg, modifier = Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) }, confirmButton = { TextButton(onClick = { message = null }) { Text("ОК") } })
@@ -1445,126 +1469,128 @@ private fun ExercisesScreen(exercises: List<ExerciseEntity>, workouts: List<Work
 private fun ProfileScreen(
     metrics: List<ProfileMetricEntity>,
     corosConnected: Boolean,
+    syncing: Boolean,
+    lastSync: Long,
     onAdd: () -> Unit,
+    onSync: () -> Unit,
 ) {
     val units = LocalDisplayUnits.current
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var diagnosticsRunning by remember { mutableStateOf(false) }
-    var diagnosticsResult by remember { mutableStateOf("") }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    var page by remember { mutableIntStateOf(0) }
+    val groups = listOf(
+        "Сердце" to listOf("Пульс в покое", "Средний пульс за день", "Максимальный пульс за день", "HRV", "Пороговый пульс"),
+        "Сон и восстановление" to listOf("Продолжительность сна", "Оценка сна", "Глубокий сон", "Лёгкий сон", "REM-сон", "Стресс"),
+        "Бег" to listOf("VO₂max", "Уровень бега", "Пороговый темп", "Рекорд 1 km", "Рекорд 5 km", "Рекорд 10 km", "Рекорд Half Marathon", "Рекорд Marathon"),
+        "Велосипед" to listOf("Мощность 1 мин", "Мощность 5 мин", "Мощность 10 мин", "Мощность 20 мин", "Мощность 30 мин", "Мощность 60 мин")
+    )
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
-                Column(Modifier.padding(16.dp)) {
-                    Text("Физические показатели", fontWeight = FontWeight.Bold)
-                    Text("Изменения сохраняются с датой и используются для анализа прогресса.", color = Muted, style = MaterialTheme.typography.bodySmall)
-                    TextButton(onClick = onAdd) { Icon(Icons.Default.Add, null); Text("Добавить показатель") }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(if (page == 0) "Профиль" else "Физические показатели", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text(if (page == 0) "Личные параметры и измерения" else "История физической формы и спортивных результатов", color = Muted, style = MaterialTheme.typography.bodySmall)
                 }
-            }
-        }
-        items(metricOptions, key = { it.first }) { (key, defaultUnit) ->
-            val latest = metrics.filter { it.metricKey == key }.maxByOrNull { it.effectiveAt }
-            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
-                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(key, fontWeight = FontWeight.SemiBold)
-                        Text(latest?.let {
-                            val v = if (key == "Вес") weightValue(it.value, units) else it.value
-                            val u = if (key == "Вес") units.weight else it.unit
-                            "${String.format(Locale.getDefault(), "%.1f", v)} $u · ${DateTimeFormatter.ofPattern("dd.MM.yyyy").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(it.effectiveAt))}"
-                        } ?: "Не указано", color = Muted)
-                    }
-                    if (latest != null) {
-                        val v = if (key == "Вес") weightValue(latest.value, units) else latest.value
-                        Text(String.format(Locale.getDefault(), "%.1f", v), color = Green, style = MaterialTheme.typography.titleLarge)
+                if (page == 1) {
+                    IconButton(onClick = onSync, enabled = corosConnected && !syncing) {
+                        if (syncing) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                        else Icon(Icons.Default.Refresh, contentDescription = "Синхронизировать COROS", tint = AccentBlue)
                     }
                 }
             }
         }
         item {
-            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Проверка COROS", fontWeight = FontWeight.Bold)
-                    Text(
-                        if (corosConnected) "Проверим доступные инструменты и чтение физических показателей. Данные не будут изменены или сохранены в Rigeqy."
-                        else "Для диагностики сначала подключи аккаунт COROS в разделе «Ещё» → «Настройки».",
-                        color = Muted,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Button(
-                        onClick = {
-                            if (!diagnosticsRunning) scope.launch {
-                                diagnosticsRunning = true
-                                diagnosticsResult = ""
-                                val today = java.time.LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE)
-                                val tasks = listOf(
-                                    "Ежедневные показатели" to ("queryDailyHealthData" to JSONObject().put("days", 7)),
-                                    "История веса" to ("queryDailyHealthData" to JSONObject().put("days", 30).put("metrics", "weight")),
-                                    "HRV за последние дни" to ("querySleepHrv" to JSONObject().put("days", 7)),
-                                    "Сон за последние дни" to ("querySleepOverview" to JSONObject().put("days", 7)),
-                                    "Показатели EvoLab" to ("queryEvoLab" to JSONObject().put("section", "overview")),
-                                    "Личные рекорды бега" to ("queryPersonalRecords" to JSONObject().put("sport", "run")),
-                                    "Личные рекорды велосипеда" to ("queryPersonalRecords" to JSONObject().put("sport", "cycle"))
-                                )
-                                val output = StringBuilder()
-                                try {
-                                    val tools = CorosAuthManager.listTools(context)
-                                    val toolArray = tools.optJSONObject("result")?.optJSONArray("tools")
-                                        ?: tools.optJSONArray("tools")
-                                    output.append("ДОСТУПНЫЕ ИНСТРУМЕНТЫ COROS\n")
-                                    if (toolArray != null) {
-                                        for (i in 0 until toolArray.length()) {
-                                            val item = toolArray.optJSONObject(i) ?: continue
-                                            val name = item.optString("name")
-                                            if (name.isNotBlank()) output.append("• ").append(name).append("\n")
-                                        }
-                                    } else output.append(tools.toString(2)).append("\n")
-                                    output.append("\nПРОВЕРКА ПОКАЗАТЕЛЕЙ\n")
-                                    for ((label, call) in tasks) {
-                                        output.append("\n--- ").append(label).append(" ---\n")
-                                        try {
-                                            val response = CorosAuthManager.callTool(context, call.first, call.second)
-                                            val content = response.optJSONArray("content")
-                                            val rendered = if (content != null) {
-                                                (0 until content.length()).mapNotNull { idx ->
-                                                    val item = content.optJSONObject(idx)
-                                                    item?.optString("text")?.takeIf { it.isNotBlank() } ?: item?.toString()
-                                                }.joinToString("\n")
-                                            } else response.toString(2)
-                                            output.append(rendered.ifBlank { response.toString(2) }.take(5000))
-                                        } catch (e: Exception) {
-                                            output.append("Ошибка: ").append(e.message ?: e.javaClass.simpleName)
-                                        }
-                                        output.append("\n")
-                                    }
-                                    output.append("\nДата проверки: ").append(today)
-                                } catch (e: Exception) {
-                                    output.append("Не удалось выполнить диагностику: ").append(e.message ?: e.javaClass.simpleName)
-                                }
-                                diagnosticsResult = output.toString()
-                                diagnosticsRunning = false
+            Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(24.dp)).padding(4.dp)) {
+                listOf("Профиль", "Показатели").forEachIndexed { index, label ->
+                    Box(
+                        Modifier.weight(1f).background(if (page == index) AccentPurple.copy(alpha = 0.22f) else Color.Transparent, RoundedCornerShape(20.dp))
+                            .clickable { page = index }.padding(vertical = 11.dp),
+                        contentAlignment = Alignment.Center
+                    ) { Text(label, fontWeight = if (page == index) FontWeight.Bold else FontWeight.Medium) }
+                }
+            }
+        }
+        if (page == 0) {
+            item { MetricGroupCard("Параметры тела", metrics, listOf("Рост", "Вес", "Процент жира", "Мышечная масса", "Размер ноги"), units, onAdd) }
+            item { MetricGroupCard("Спортивные настройки", metrics, listOf("Максимальный пульс", "FTP"), units, onAdd) }
+        } else {
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(if (corosConnected) "COROS подключён" else "COROS не подключён", fontWeight = FontWeight.SemiBold)
+                        Text(if (corosConnected) "Нажми ↻, чтобы обновить показатели. Ручные измерения не изменяются." else "Подключи COROS в разделе «Ещё» → «Настройки».", color = Muted, style = MaterialTheme.typography.bodySmall)
+                        if (lastSync > 0) Text("Последняя синхронизация: " + DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(lastSync)), color = Muted, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+            groups.forEach { (group, keys) ->
+                item {
+                    Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(group, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                            val available = keys.filter { key -> metrics.any { it.metricKey == key && it.source == "COROS" } }
+                            if (available.isEmpty()) Text("Пока нет данных. Выполни синхронизацию COROS.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                            available.forEach { key ->
+                                MetricValueRow(key, metrics.filter { it.metricKey == key && it.source == "COROS" }.sortedBy { it.effectiveAt }, units)
                             }
-                        },
-                        enabled = corosConnected && !diagnosticsRunning,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        if (diagnosticsRunning) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                        else Text("Проверить данные COROS")
+                        }
                     }
-                    if (diagnosticsResult.isNotBlank()) {
-                        HorizontalDivider(color = Muted.copy(alpha = 0.25f))
-                        Text("Результат диагностики", fontWeight = FontWeight.SemiBold)
-                        Text(
-                            diagnosticsResult,
-                            modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
-                            color = Muted,
-                            style = MaterialTheme.typography.bodySmall
-                        )
+                }
+            }
+            item { Text("Вес, рост, процент жира и мышечная масса вводятся вручную.", color = Muted, style = MaterialTheme.typography.bodySmall) }
+        }
+    }
+}
+
+@Composable
+private fun MetricGroupCard(title: String, metrics: List<ProfileMetricEntity>, keys: List<String>, units: DisplayUnits, onAdd: () -> Unit) {
+    Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+            keys.forEach { key ->
+                MetricValueRow(key, metrics.filter { it.metricKey == key }.sortedBy { it.effectiveAt }, units)
+            }
+            TextButton(onClick = onAdd) { Icon(Icons.Default.Add, null); Text("Добавить измерение") }
+        }
+    }
+}
+
+@Composable
+private fun MetricValueRow(key: String, history: List<ProfileMetricEntity>, units: DisplayUnits) {
+    val latest = history.lastOrNull()
+    val valueText = latest?.let {
+        when (key) {
+            "Продолжительность сна" -> (it.value.toInt() / 60).toString() + " ч " + (it.value.toInt() % 60) + " мин"
+            "Пороговый темп" -> (it.value.toInt() / 60).toString() + ":" + (it.value.toInt() % 60).toString().padStart(2, '0') + " мин/км"
+            "Рекорд 1 km", "Рекорд 5 km", "Рекорд 10 km", "Рекорд Half Marathon", "Рекорд Marathon" -> (it.value.toInt() / 60).toString() + ":" + (it.value.toInt() % 60).toString().padStart(2, '0')
+            "Вес" -> String.format(Locale.getDefault(), "%.1f", if (units.weight == "фунты") it.value * KG_TO_POUNDS else it.value) + " " + units.weight
+            else -> String.format(Locale.getDefault(), if (it.value % 1.0 == 0.0) "%.0f" else "%.1f", it.value) + " " + it.unit
+        }
+    } ?: "Не указано"
+    Column(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(key, fontWeight = FontWeight.Medium)
+                Text(valueText, color = if (latest == null) Muted else Ink, style = MaterialTheme.typography.bodyMedium)
+                latest?.let {
+                    val sourceLabel = if (it.source == "COROS") "COROS" else "Ручной ввод"
+                    Text(sourceLabel + " · " + DateTimeFormatter.ofPattern("dd.MM.yyyy").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(it.effectiveAt)), color = Muted, style = MaterialTheme.typography.labelSmall)
+                }
+            }
+            if (history.size > 1) {
+                Canvas(Modifier.width(104.dp).height(42.dp)) {
+                    val points = history.takeLast(8).map { it.value }
+                    val min = points.minOrNull() ?: 0.0
+                    val max = points.maxOrNull() ?: 1.0
+                    val range = (max - min).takeIf { it > 0.0 } ?: 1.0
+                    val coords = points.mapIndexed { index, value ->
+                        Offset(index * size.width / (points.size - 1), size.height - ((value - min) / range).toFloat() * (size.height - 8.dp.toPx()) - 4.dp.toPx())
                     }
+                    for (i in 0 until coords.lastIndex) drawLine(Green, coords[i], coords[i + 1], strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
+                    coords.forEach { drawCircle(Green, radius = 3.dp.toPx(), center = it) }
                 }
             }
         }
     }
+    HorizontalDivider(color = Muted.copy(alpha = 0.16f))
 }
 
 @Composable
