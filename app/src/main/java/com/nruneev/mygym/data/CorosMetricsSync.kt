@@ -52,7 +52,7 @@ object CorosMetricsSync {
             }
         }
 
-        read("HRV", "querySleepHrv", JSONObject().put("days", 7))?.let { text ->
+        read("HRV", "querySleepHrv", JSONObject().put("days", 30))?.let { text ->
             Regex("""(20\d{2}-\d{2}-\d{2}):\s*HRV Avg:\s*(\d+)\s*ms""").findAll(text).forEach {
                 add("HRV", it.groupValues[2].toDoubleOrNull(), "мс", it.groupValues[1])
             }
