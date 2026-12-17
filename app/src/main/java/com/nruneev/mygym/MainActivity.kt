@@ -1585,7 +1585,7 @@ private fun MetricValueRow(key: String, history: List<ProfileMetricEntity>, unit
                     coords.forEach { drawCircle(Green, radius = 3.5.dp.toPx(), center = it) }
                 }
             } else if (history.isNotEmpty()) {
-                Icon(Icons.Default.ShowChart, contentDescription = "Подробнее о показателе", tint = Green)
+                Icon(Icons.Default.TrendingUp, contentDescription = "Подробнее о показателе", tint = Green)
             }
         }
     }
@@ -1836,19 +1836,36 @@ private fun AddExerciseDialog(onDismiss: () -> Unit, onSave: (String, String, St
 
 @Composable
 private fun AddMetricDialog(onDismiss: () -> Unit, onSave: (String, Double, String) -> Unit) {
-    var key by remember { mutableStateOf(metricOptions.first().first) }
+    var key by remember { mutableStateOf("Вес") }
     var value by remember { mutableStateOf("") }
     val units = LocalDisplayUnits.current
-    val unit = if (key == "Вес") units.weight else metricOptions.firstOrNull { it.first == key }?.second ?: ""
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Новый показатель") }, text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            metricOptions.forEach { (label, _) -> Row(verticalAlignment = Alignment.CenterVertically) { RadioButton(selected = key == label, onClick = { key = label }); Text(label) } }
-            OutlinedTextField(value, { value = it.filter { c -> c.isDigit() || c == '.' || c == ',' } }, label = { Text("Значение ($unit)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+    val catalog = listOf(
+        "Параметры тела" to listOf("Вес" to units.weight, "Рост" to "см", "Процент жира" to "%", "Мышечная масса" to "кг", "Размер ноги" to "EU"),
+        "Сердце" to listOf("Пульс в покое" to "уд/мин", "Средний пульс за день" to "уд/мин", "Максимальный пульс за день" to "уд/мин", "HRV" to "мс", "Пороговый пульс" to "уд/мин", "Максимальный пульс" to "уд/мин"),
+        "Сон и восстановление" to listOf("Продолжительность сна" to "мин", "Оценка сна" to "балл", "Глубокий сон" to "%", "Лёгкий сон" to "%", "REM-сон" to "%", "Стресс" to "балл"),
+        "Бег" to listOf("VO₂max" to "мл/кг/мин", "Уровень бега" to "балл", "Пороговый темп" to "сек/км", "Рекорд 1 km" to "сек", "Рекорд 5 km" to "сек", "Рекорд 10 km" to "сек", "Рекорд Half Marathon" to "сек", "Рекорд Marathon" to "сек"),
+        "Велосипед" to listOf("Мощность 1 мин" to "Вт", "Мощность 5 мин" to "Вт", "Мощность 10 мин" to "Вт", "Мощность 20 мин" to "Вт", "Мощность 30 мин" to "Вт", "Мощность 60 мин" to "Вт", "FTP" to "Вт")
+    )
+    val unit = catalog.flatMap { it.second }.firstOrNull { it.first == key }?.second ?: ""
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Добавить показатель") }, text = {
+        Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            catalog.forEach { (group, options) ->
+                Text(group, color = AccentBlue, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+                options.forEach { (label, _) ->
+                    Row(Modifier.fillMaxWidth().clickable { key = label }, verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = key == label, onClick = { key = label })
+                        Text(label)
+                    }
+                }
+            }
+            OutlinedTextField(value, { value = it.filter { c -> c.isDigit() || c == '.' || c == ',' } }, label = { Text("Значение ($unit)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
         }
-    }, confirmButton = { TextButton(enabled = value.isNotBlank(), onClick = { value.replace(',', '.').toDoubleOrNull()?.let {
+    }, confirmButton = { TextButton(enabled = value.isNotBlank(), onClick = {
+        value.replace(',', '.').toDoubleOrNull()?.let {
             val canonical = if (key == "Вес" && units.weight == "фунты") it / KG_TO_POUNDS else it
             onSave(key, canonical, if (key == "Вес") "кг" else unit)
-        } }) { Text("Сохранить") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } })
+        }
+    }) { Text("Сохранить") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } })
 }
 
 @Composable
