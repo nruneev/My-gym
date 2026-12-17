@@ -1480,21 +1480,24 @@ private fun ProfileScreen(
 ) {
     val units = LocalDisplayUnits.current
     var page by remember { mutableIntStateOf(0) }
+    var category by remember { mutableStateOf("Сводка") }
     val groups = listOf(
-        "Сердце" to listOf("Пульс в покое", "Средний пульс за день", "Максимальный пульс за день", "HRV", "Пороговый пульс"),
+        "Сердце" to listOf("Пульс в покое", "Средний пульс за день", "Максимальный пульс за день", "HRV", "Пороговый пульс", "Максимальный пульс"),
         "Сон и восстановление" to listOf("Продолжительность сна", "Оценка сна", "Глубокий сон", "Лёгкий сон", "REM-сон", "Стресс"),
         "Бег" to listOf("VO₂max", "Уровень бега", "Пороговый темп", "Рекорд 1 km", "Рекорд 5 km", "Рекорд 10 km", "Рекорд Half Marathon", "Рекорд Marathon"),
-        "Велосипед" to listOf("Мощность 1 мин", "Мощность 5 мин", "Мощность 10 мин", "Мощность 20 мин", "Мощность 30 мин", "Мощность 60 мин")
+        "Велосипед" to listOf("Мощность 1 мин", "Мощность 5 мин", "Мощность 10 мин", "Мощность 20 мин", "Мощность 30 мин", "Мощность 60 мин", "FTP")
     )
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val kpis = listOf("Пульс в покое", "Продолжительность сна", "HRV", "VO₂max")
+    val grouped = groups.associate { it.first to it.second }
+    val selectedGroups = if (category == "Сводка") groups else groups.filter { it.first == category }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(24.dp)).padding(4.dp)) {
                 listOf("Профиль", "Показатели").forEachIndexed { index, label ->
-                    Box(
-                        Modifier.weight(1f).background(if (page == index) AccentPurple.copy(alpha = 0.22f) else Color.Transparent, RoundedCornerShape(20.dp))
-                            .clickable { page = index }.padding(vertical = 11.dp),
-                        contentAlignment = Alignment.Center
-                    ) { Text(label, fontWeight = if (page == index) FontWeight.Bold else FontWeight.Medium) }
+                    Box(Modifier.weight(1f).background(if (page == index) AccentBlue.copy(alpha = 0.30f) else Color.Transparent, RoundedCornerShape(20.dp))
+                        .clickable { page = index }.padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
+                        Text(label, fontWeight = if (page == index) FontWeight.Bold else FontWeight.Medium)
+                    }
                 }
             }
         }
@@ -1511,25 +1514,103 @@ private fun ProfileScreen(
                             Text(if (corosConnected) "COROS подключён" else "COROS не подключён", fontWeight = FontWeight.SemiBold)
                             if (syncing) { Spacer(Modifier.weight(1f)); CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) }
                         }
-                        Text(if (corosConnected) "Данные обновляются кнопкой синхронизации в верхней панели. Ручные измерения не изменяются." else "Подключи COROS в разделе «Ещё» → «Настройки».", color = Muted, style = MaterialTheme.typography.bodySmall)
+                        Text(if (corosConnected) "История показателей сохраняется на устройстве. COROS предоставляет новые данные за последние 30 дней." else "Подключи COROS в разделе «Ещё» → «Настройки».", color = Muted, style = MaterialTheme.typography.bodySmall)
                         if (lastSync > 0) Text("Последняя синхронизация: " + DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(lastSync)), color = Muted, style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
-            groups.forEach { (group, keys) ->
+            item {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    kpis.forEach { key ->
+                        val history = metrics.filter { it.metricKey == key }.sortedBy { it.effectiveAt }
+                        DashboardKpiCard(key, history, units)
+                    }
+                }
+            }
+            item {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    (listOf("Сводка") + groups.map { it.first }).forEach { label ->
+                        FilterChip(selected = category == label, onClick = { category = label }, label = { Text(label) })
+                    }
+                }
+            }
+            selectedGroups.forEach { (group, keys) ->
                 item {
+                    val available = keys.mapNotNull { key -> key to metrics.filter { it.metricKey == key }.sortedBy { it.effectiveAt } }
+                        .filter { it.second.isNotEmpty() }
                     Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(group, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                            val available = keys.filter { key -> metrics.any { it.metricKey == key } }
-                            if (available.isEmpty()) Text("Пока нет данных. Выполни синхронизацию COROS.", color = Muted, style = MaterialTheme.typography.bodySmall)
-                            available.forEach { key -> MetricValueRow(key, metrics.filter { it.metricKey == key }.sortedBy { it.effectiveAt }, units) }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(group, modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                                Text("›", color = Muted, style = MaterialTheme.typography.titleLarge)
+                            }
+                            if (available.isEmpty()) {
+                                Text("Пока нет сохранённых данных для этой категории.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                            } else {
+                                val featured = when (group) {
+                                    "Сердце" -> listOf("Пульс в покое", "Средний пульс за день", "Максимальный пульс за день")
+                                    "Сон и восстановление" -> listOf("Продолжительность сна", "Оценка сна", "Глубокий сон")
+                                    "Бег" -> listOf("VO₂max", "Уровень бега", "Пороговый темп")
+                                    else -> listOf("Мощность 5 мин", "Мощность 20 мин", "Мощность 60 мин")
+                                }
+                                val summary = featured.mapNotNull { key -> available.firstOrNull { it.first == key } }
+                                if (summary.isNotEmpty()) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        summary.forEach { (key, history) ->
+                                            Column(Modifier.weight(1f)) {
+                                                Text(key, color = Muted, style = MaterialTheme.typography.labelSmall, maxLines = 2, minLines = 2)
+                                                Text(metricDisplayValue(key, history.last(), units), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                                                val delta = if (history.size > 1) history.last().value - history[history.lastIndex - 1].value else null
+                                                if (delta != null) Text(String.format(Locale.getDefault(), "%+.1f", delta), color = if (delta >= 0) Green else AccentRed, style = MaterialTheme.typography.labelSmall)
+                                            }
+                                        }
+                                    }
+                                }
+                                available.forEach { (key, history) -> MetricValueRow(key, history, units) }
+                            }
                         }
                     }
                 }
             }
-            item { Text("Вес, рост, процент жира и мышечная масса вводятся вручную.", color = Muted, style = MaterialTheme.typography.bodySmall) }
+            item { Text("История COROS и ручные измерения хранятся вместе. Повторная синхронизация обновляет совпадающие точки, не удаляя прошлые.", color = Muted, style = MaterialTheme.typography.bodySmall) }
+            item { OutlinedButton(onClick = onAdd, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Add, null); Text("Добавить показатель") } }
         }
+    }
+}
+
+@Composable
+private fun DashboardKpiCard(key: String, history: List<ProfileMetricEntity>, units: DisplayUnits) {
+    val latest = history.lastOrNull()
+    Card(Modifier.width(164.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(key, color = Muted, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            Text(latest?.let { metricDisplayValue(key, it, units) } ?: "—", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge, maxLines = 1)
+            if (history.size > 1) MetricSparkline(history)
+            else Text(if (latest == null) "Нет данных" else "Последнее значение", color = Muted, style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+
+private fun metricDisplayValue(key: String, point: ProfileMetricEntity, units: DisplayUnits): String = when (key) {
+    "Продолжительность сна" -> "${point.value.toInt() / 60} ч ${point.value.toInt() % 60} мин"
+    "Пороговый темп" -> "${point.value.toInt() / 60}:${(point.value.toInt() % 60).toString().padStart(2, '0')} мин/км"
+    "Рекорд 1 km", "Рекорд 5 km", "Рекорд 10 km", "Рекорд Half Marathon", "Рекорд Marathon" -> "${point.value.toInt() / 60}:${(point.value.toInt() % 60).toString().padStart(2, '0')}"
+    "Вес" -> String.format(Locale.getDefault(), "%.1f %s", if (units.weight == "фунты") point.value * KG_TO_POUNDS else point.value, units.weight)
+    else -> String.format(Locale.getDefault(), if (point.value % 1.0 == 0.0) "%.0f %s" else "%.1f %s", point.value, point.unit)
+}
+
+@Composable
+private fun MetricSparkline(history: List<ProfileMetricEntity>) {
+    Canvas(Modifier.fillMaxWidth().height(38.dp)) {
+        val points = history.takeLast(8).map { it.value }
+        val min = points.minOrNull() ?: 0.0
+        val max = points.maxOrNull() ?: 1.0
+        val range = (max - min).takeIf { it > 0.0 } ?: 1.0
+        val coords = points.mapIndexed { index, value ->
+            Offset(if (points.size == 1) size.width / 2 else index * size.width / (points.size - 1), size.height - ((value - min) / range).toFloat() * (size.height - 8.dp.toPx()) - 4.dp.toPx())
+        }
+        coords.zipWithNext().forEach { (a, b) -> drawLine(Green, a, b, 2.5.dp.toPx(), cap = StrokeCap.Round) }
+        coords.forEach { drawCircle(Green, 3.dp.toPx(), it) }
     }
 }
 
@@ -1603,7 +1684,7 @@ private fun MetricValueRow(key: String, history: List<ProfileMetricEntity>, unit
             text = {
                 Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        listOf(7 to "7 дн.", 30 to "30 дн.", 90 to "3 мес.", 365 to "Год", 0 to "Всё").forEach { (days, label) ->
+                        listOf(7 to "7 дней", 30 to "30 дней").forEach { (days, label) ->
                             FilterChip(selected = period == days, onClick = { period = days }, label = { Text(label) })
                         }
                     }
@@ -1834,10 +1915,13 @@ private fun AddExerciseDialog(onDismiss: () -> Unit, onSave: (String, String, St
     }, confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { onSave(name.trim(), muscles, technique) }) { Text("Добавить") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } })
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AddMetricDialog(onDismiss: () -> Unit, onSave: (String, Double, String) -> Unit) {
     var key by remember { mutableStateOf("Вес") }
     var value by remember { mutableStateOf("") }
+    var expanded by remember { mutableStateOf(false) }
+    var search by remember { mutableStateOf("") }
     val units = LocalDisplayUnits.current
     val catalog = listOf(
         "Параметры тела" to listOf("Вес" to units.weight, "Рост" to "см", "Процент жира" to "%", "Мышечная масса" to "кг", "Размер ноги" to "EU"),
@@ -1846,26 +1930,54 @@ private fun AddMetricDialog(onDismiss: () -> Unit, onSave: (String, Double, Stri
         "Бег" to listOf("VO₂max" to "мл/кг/мин", "Уровень бега" to "балл", "Пороговый темп" to "сек/км", "Рекорд 1 km" to "сек", "Рекорд 5 km" to "сек", "Рекорд 10 km" to "сек", "Рекорд Half Marathon" to "сек", "Рекорд Marathon" to "сек"),
         "Велосипед" to listOf("Мощность 1 мин" to "Вт", "Мощность 5 мин" to "Вт", "Мощность 10 мин" to "Вт", "Мощность 20 мин" to "Вт", "Мощность 30 мин" to "Вт", "Мощность 60 мин" to "Вт", "FTP" to "Вт")
     )
-    val unit = catalog.flatMap { it.second }.firstOrNull { it.first == key }?.second ?: ""
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Добавить показатель") }, text = {
-        Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            catalog.forEach { (group, options) ->
-                Text(group, color = AccentBlue, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
-                options.forEach { (label, _) ->
-                    Row(Modifier.fillMaxWidth().clickable { key = label }, verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = key == label, onClick = { key = label })
-                        Text(label)
+    val selected = catalog.flatMap { it.second }.firstOrNull { it.first == key }
+    val unit = selected?.second.orEmpty()
+    val filtered = catalog.mapNotNull { (group, options) ->
+        val matches = options.filter { it.first.contains(search.trim(), ignoreCase = true) }
+        if (matches.isEmpty()) null else group to matches
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Добавить показатель") },
+        text = {
+            Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        value = key,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Показатель") },
+                        trailingIcon = { TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "▲" else "▼") } },
+                        modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded },
+                        singleLine = true
+                    )
+                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, modifier = Modifier.widthIn(min = 280.dp, max = 340.dp).heightIn(max = 390.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(8.dp)) {
+                            OutlinedTextField(search, { search = it }, label = { Text("Поиск показателя") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
+                                filtered.forEach { (group, options) ->
+                                    Text(group, color = AccentBlue, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 10.dp, top = 10.dp, bottom = 4.dp))
+                                    options.forEach { (label, _) ->
+                                        DropdownMenuItem(text = { Text(label) }, onClick = { key = label; search = ""; expanded = false })
+                                    }
+                                }
+                                if (filtered.isEmpty()) Text("Ничего не найдено", Modifier.padding(12.dp), color = Muted)
+                            }
+                        }
                     }
                 }
+                Text("Единица измерения: $unit", color = Muted, style = MaterialTheme.typography.labelSmall)
+                OutlinedTextField(value, { value = it.filter { c -> c.isDigit() || c == '.' || c == ',' } }, label = { Text("Значение ($unit)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth())
             }
-            OutlinedTextField(value, { value = it.filter { c -> c.isDigit() || c == '.' || c == ',' } }, label = { Text("Значение ($unit)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
-        }
-    }, confirmButton = { TextButton(enabled = value.isNotBlank(), onClick = {
-        value.replace(',', '.').toDoubleOrNull()?.let {
-            val canonical = if (key == "Вес" && units.weight == "фунты") it / KG_TO_POUNDS else it
-            onSave(key, canonical, if (key == "Вес") "кг" else unit)
-        }
-    }) { Text("Сохранить") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } })
+        },
+        confirmButton = { TextButton(enabled = value.isNotBlank(), onClick = {
+            value.replace(',', '.').toDoubleOrNull()?.let {
+                val canonical = if (key == "Вес" && units.weight == "фунты") it / KG_TO_POUNDS else it
+                onSave(key, canonical, if (key == "Вес") "кг" else unit)
+            }
+        }) { Text("Сохранить") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
+    )
 }
 
 @Composable
