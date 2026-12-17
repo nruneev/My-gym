@@ -1472,7 +1472,6 @@ private fun ProfileScreen(
     syncing: Boolean,
     lastSync: Long,
     onAdd: () -> Unit,
-    onSync: () -> Unit,
 ) {
     val units = LocalDisplayUnits.current
     var page by remember { mutableIntStateOf(0) }
@@ -1483,20 +1482,6 @@ private fun ProfileScreen(
         "Велосипед" to listOf("Мощность 1 мин", "Мощность 5 мин", "Мощность 10 мин", "Мощность 20 мин", "Мощность 30 мин", "Мощность 60 мин")
     )
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(if (page == 0) "Профиль" else "Физические показатели", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text(if (page == 0) "Личные параметры и измерения" else "История физической формы и спортивных результатов", color = Muted, style = MaterialTheme.typography.bodySmall)
-                }
-                if (page == 1) {
-                    IconButton(onClick = onSync, enabled = corosConnected && !syncing) {
-                        if (syncing) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-                        else Icon(Icons.Default.Refresh, contentDescription = "Синхронизировать COROS", tint = AccentBlue)
-                    }
-                }
-            }
-        }
         item {
             Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(24.dp)).padding(4.dp)) {
                 listOf("Профиль", "Показатели").forEachIndexed { index, label ->
@@ -1515,8 +1500,13 @@ private fun ProfileScreen(
             item {
                 Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text(if (corosConnected) "COROS подключён" else "COROS не подключён", fontWeight = FontWeight.SemiBold)
-                        Text(if (corosConnected) "Нажми ↻, чтобы обновить показатели. Ручные измерения не изменяются." else "Подключи COROS в разделе «Ещё» → «Настройки».", color = Muted, style = MaterialTheme.typography.bodySmall)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(9.dp).background(if (corosConnected) Green else AccentRed, RoundedCornerShape(50)))
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (corosConnected) "COROS подключён" else "COROS не подключён", fontWeight = FontWeight.SemiBold)
+                            if (syncing) { Spacer(Modifier.weight(1f)); CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) }
+                        }
+                        Text(if (corosConnected) "Данные обновляются кнопкой синхронизации в верхней панели. Ручные измерения не изменяются." else "Подключи COROS в разделе «Ещё» → «Настройки».", color = Muted, style = MaterialTheme.typography.bodySmall)
                         if (lastSync > 0) Text("Последняя синхронизация: " + DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(lastSync)), color = Muted, style = MaterialTheme.typography.labelSmall)
                     }
                 }
@@ -1528,9 +1518,7 @@ private fun ProfileScreen(
                             Text(group, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                             val available = keys.filter { key -> metrics.any { it.metricKey == key && it.source == "COROS" } }
                             if (available.isEmpty()) Text("Пока нет данных. Выполни синхронизацию COROS.", color = Muted, style = MaterialTheme.typography.bodySmall)
-                            available.forEach { key ->
-                                MetricValueRow(key, metrics.filter { it.metricKey == key && it.source == "COROS" }.sortedBy { it.effectiveAt }, units)
-                            }
+                            available.forEach { key -> MetricValueRow(key, metrics.filter { it.metricKey == key && it.source == "COROS" }.sortedBy { it.effectiveAt }, units) }
                         }
                     }
                 }
