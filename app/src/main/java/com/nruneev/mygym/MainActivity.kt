@@ -436,6 +436,27 @@ private fun MyGymApp() {
                             Icon(Icons.Default.Share, contentDescription = if (analyticsPage == 0) "Экспорт статистики" else "Экспорт прогресса")
                         }
                     }
+                    if (tab == 3 && corosConnected) {
+                        IconButton(onClick = {
+                            if (!corosMetricsSyncing) scope.launch {
+                                corosMetricsSyncing = true
+                                try {
+                                    val result = CorosMetricsSync.sync(context, dao)
+                                    lastMetricsSync = result.syncedAt
+                                    context.getSharedPreferences("coros_metrics", Context.MODE_PRIVATE).edit().putLong("last_sync", result.syncedAt).apply()
+                                    message = buildString {
+                                        append("Синхронизация завершена.\\nПолучено показателей: ").append(result.saved)
+                                        if (result.errors.isNotEmpty()) append("\\n\\nОшибки:\\n").append(result.errors.joinToString("\\n"))
+                                    }
+                                } catch (e: Exception) {
+                                    message = "Не удалось синхронизировать COROS: ${e.message ?: e.javaClass.simpleName}"
+                                } finally { corosMetricsSyncing = false }
+                            }
+                        }, enabled = !corosMetricsSyncing) {
+                            if (corosMetricsSyncing) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                            else Icon(Icons.Default.Refresh, contentDescription = "Синхронизировать физические показатели", tint = AccentBlue)
+                        }
+                    }
                     if (tab == 1 && selectedWorkout == null && corosConnected) {
                         IconButton(onClick = {
                             if (!corosSyncing) scope.launch {
@@ -490,23 +511,7 @@ private fun MyGymApp() {
                         corosConnected = corosConnected,
                         syncing = corosMetricsSyncing,
                         lastSync = lastMetricsSync,
-                        onAdd = { showMetric = true },
-                        onSync = {
-                            if (!corosMetricsSyncing && corosConnected) scope.launch {
-                                corosMetricsSyncing = true
-                                try {
-                                    val result = CorosMetricsSync.sync(context, dao)
-                                    lastMetricsSync = result.syncedAt
-                                    context.getSharedPreferences("coros_metrics", Context.MODE_PRIVATE).edit().putLong("last_sync", result.syncedAt).apply()
-                                    message = buildString {
-                                        append("Синхронизация завершена.\nПолучено показателей: ").append(result.saved)
-                                        if (result.errors.isNotEmpty()) append("\n\nОшибки:\n").append(result.errors.joinToString("\n"))
-                                    }
-                                } catch (e: Exception) {
-                                    message = "Не удалось синхронизировать COROS: ${e.message ?: e.javaClass.simpleName}"
-                                } finally { corosMetricsSyncing = false }
-                            }
-                        }
+                        onAdd = { showMetric = true }
                     )
                     else -> SettingsScreen(
                         units = displayUnits,
@@ -1472,7 +1477,6 @@ private fun ProfileScreen(
     syncing: Boolean,
     lastSync: Long,
     onAdd: () -> Unit,
-    onSync: () -> Unit,
 ) {
     val units = LocalDisplayUnits.current
     var page by remember { mutableIntStateOf(0) }
@@ -1483,20 +1487,6 @@ private fun ProfileScreen(
         "Велосипед" to listOf("Мощность 1 мин", "Мощность 5 мин", "Мощность 10 мин", "Мощность 20 мин", "Мощность 30 мин", "Мощность 60 мин")
     )
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(if (page == 0) "Профиль" else "Физические показатели", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text(if (page == 0) "Личные параметры и измерения" else "История физической формы и спортивных результатов", color = Muted, style = MaterialTheme.typography.bodySmall)
-                }
-                if (page == 1) {
-                    IconButton(onClick = onSync, enabled = corosConnected && !syncing) {
-                        if (syncing) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-                        else Icon(Icons.Default.Refresh, contentDescription = "Синхронизировать COROS", tint = AccentBlue)
-                    }
-                }
-            }
-        }
         item {
             Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(24.dp)).padding(4.dp)) {
                 listOf("Профиль", "Показатели").forEachIndexed { index, label ->
@@ -1515,8 +1505,13 @@ private fun ProfileScreen(
             item {
                 Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text(if (corosConnected) "COROS подключён" else "COROS не подключён", fontWeight = FontWeight.SemiBold)
-                        Text(if (corosConnected) "Нажми ↻, чтобы обновить показатели. Ручные измерения не изменяются." else "Подключи COROS в разделе «Ещё» → «Настройки».", color = Muted, style = MaterialTheme.typography.bodySmall)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(9.dp).background(if (corosConnected) Green else AccentRed, RoundedCornerShape(50)))
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (corosConnected) "COROS подключён" else "COROS не подключён", fontWeight = FontWeight.SemiBold)
+                            if (syncing) { Spacer(Modifier.weight(1f)); CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) }
+                        }
+                        Text(if (corosConnected) "Данные обновляются кнопкой синхронизации в верхней панели. Ручные измерения не изменяются." else "Подключи COROS в разделе «Ещё» → «Настройки».", color = Muted, style = MaterialTheme.typography.bodySmall)
                         if (lastSync > 0) Text("Последняя синхронизация: " + DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(lastSync)), color = Muted, style = MaterialTheme.typography.labelSmall)
                     }
                 }
@@ -1526,11 +1521,9 @@ private fun ProfileScreen(
                     Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(group, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                            val available = keys.filter { key -> metrics.any { it.metricKey == key && it.source == "COROS" } }
+                            val available = keys.filter { key -> metrics.any { it.metricKey == key } }
                             if (available.isEmpty()) Text("Пока нет данных. Выполни синхронизацию COROS.", color = Muted, style = MaterialTheme.typography.bodySmall)
-                            available.forEach { key ->
-                                MetricValueRow(key, metrics.filter { it.metricKey == key && it.source == "COROS" }.sortedBy { it.effectiveAt }, units)
-                            }
+                            available.forEach { key -> MetricValueRow(key, metrics.filter { it.metricKey == key }.sortedBy { it.effectiveAt }, units) }
                         }
                     }
                 }
@@ -1555,6 +1548,8 @@ private fun MetricGroupCard(title: String, metrics: List<ProfileMetricEntity>, k
 
 @Composable
 private fun MetricValueRow(key: String, history: List<ProfileMetricEntity>, units: DisplayUnits) {
+    var showDetails by remember { mutableStateOf(false) }
+    var period by remember { mutableIntStateOf(30) }
     val latest = history.lastOrNull()
     val valueText = latest?.let {
         when (key) {
@@ -1565,7 +1560,9 @@ private fun MetricValueRow(key: String, history: List<ProfileMetricEntity>, unit
             else -> String.format(Locale.getDefault(), if (it.value % 1.0 == 0.0) "%.0f" else "%.1f", it.value) + " " + it.unit
         }
     } ?: "Не указано"
-    Column(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+    Column(
+        Modifier.fillMaxWidth().clickable { if (history.isNotEmpty()) showDetails = true }.padding(vertical = 7.dp)
+    ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(key, fontWeight = FontWeight.Medium)
@@ -1576,7 +1573,7 @@ private fun MetricValueRow(key: String, history: List<ProfileMetricEntity>, unit
                 }
             }
             if (history.size > 1) {
-                Canvas(Modifier.width(104.dp).height(42.dp)) {
+                Canvas(Modifier.width(112.dp).height(48.dp)) {
                     val points = history.takeLast(8).map { it.value }
                     val min = points.minOrNull() ?: 0.0
                     val max = points.maxOrNull() ?: 1.0
@@ -1585,12 +1582,93 @@ private fun MetricValueRow(key: String, history: List<ProfileMetricEntity>, unit
                         Offset(index * size.width / (points.size - 1), size.height - ((value - min) / range).toFloat() * (size.height - 8.dp.toPx()) - 4.dp.toPx())
                     }
                     for (i in 0 until coords.lastIndex) drawLine(Green, coords[i], coords[i + 1], strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
-                    coords.forEach { drawCircle(Green, radius = 3.dp.toPx(), center = it) }
+                    coords.forEach { drawCircle(Green, radius = 3.5.dp.toPx(), center = it) }
                 }
+            } else if (history.isNotEmpty()) {
+                Icon(Icons.Default.TrendingUp, contentDescription = "Подробнее о показателе", tint = Green)
             }
         }
     }
     HorizontalDivider(color = Muted.copy(alpha = 0.16f))
+    if (showDetails) {
+        val now = System.currentTimeMillis()
+        val visible = history.filter { period == 0 || it.effectiveAt >= now - period.toLong() * 24L * 60L * 60L * 1000L }
+        val values = visible.map { it.value }
+        val minValue = values.minOrNull()
+        val maxValue = values.maxOrNull()
+        val average = values.takeIf { it.isNotEmpty() }?.average()
+        AlertDialog(
+            onDismissRequest = { showDetails = false },
+            title = { Text(key) },
+            text = {
+                Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf(7 to "7 дн.", 30 to "30 дн.", 90 to "3 мес.", 365 to "Год", 0 to "Всё").forEach { (days, label) ->
+                            FilterChip(selected = period == days, onClick = { period = days }, label = { Text(label) })
+                        }
+                    }
+                    if (visible.isEmpty()) {
+                        Text("За выбранный период измерений нет.", color = Muted)
+                    } else {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Минимум\\n" + formatMetricNumber(minValue!!, latest?.unit.orEmpty()), color = Muted, style = MaterialTheme.typography.labelSmall)
+                            Text("Среднее\\n" + formatMetricNumber(average!!, latest?.unit.orEmpty()), color = Muted, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall)
+                            Text("Максимум\\n" + formatMetricNumber(maxValue!!, latest?.unit.orEmpty()), color = Muted, textAlign = TextAlign.End, style = MaterialTheme.typography.labelSmall)
+                        }
+                        MetricHistoryChart(visible)
+                        Text("Дата измерения · Значение", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
+                        visible.asReversed().forEach { point ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(DateTimeFormatter.ofPattern("dd.MM.yy").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(point.effectiveAt)), color = Muted)
+                                Text(formatMetricNumber(point.value, point.unit), fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showDetails = false }) { Text("Закрыть") } }
+        )
+    }
+}
+
+private fun formatMetricNumber(value: Double, unit: String): String =
+    String.format(Locale.getDefault(), if (value % 1.0 == 0.0) "%.0f %s" else "%.1f %s", value, unit)
+
+@Composable
+private fun MetricHistoryChart(history: List<ProfileMetricEntity>) {
+    if (history.isEmpty()) return
+    val sorted = history.sortedBy { it.effectiveAt }
+    val min = sorted.minOf { it.value }
+    val max = sorted.maxOf { it.value }
+    val range = (max - min).takeIf { it > 0.0 } ?: 1.0
+    val dateFormatter = DateTimeFormatter.ofPattern("dd.MM").withZone(ZoneId.systemDefault())
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(190.dp)) {
+            val left = 42.dp.toPx()
+            val right = 8.dp.toPx()
+            val top = 12.dp.toPx()
+            val bottom = 26.dp.toPx()
+            val plotWidth = size.width - left - right
+            val plotHeight = size.height - top - bottom
+            val coords = sorted.mapIndexed { index, point ->
+                Offset(left + if (sorted.size == 1) plotWidth / 2f else index * plotWidth / (sorted.size - 1), top + plotHeight - ((point.value - min) / range).toFloat() * plotHeight)
+            }
+            val labelPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.GRAY; textSize = 10.dp.toPx() }
+            for (step in 0..3) {
+                val y = top + plotHeight * step / 3f
+                drawLine(Muted.copy(alpha = 0.18f), Offset(left, y), Offset(size.width - right, y), 1.dp.toPx())
+                val v = max - (max - min) * step / 3.0
+                drawContext.canvas.nativeCanvas.drawText(String.format(Locale.getDefault(), "%.1f", v), 0f, y + 4.dp.toPx(), labelPaint)
+            }
+            for (i in 0 until coords.lastIndex) drawLine(Green, coords[i], coords[i + 1], 3.dp.toPx(), cap = StrokeCap.Round)
+            coords.forEach { drawCircle(Green, 4.dp.toPx(), it); drawCircle(Panel, 1.8.dp.toPx(), it) }
+            val labels = listOf(0, sorted.lastIndex / 2, sorted.lastIndex).distinct()
+            labels.forEach { index ->
+                drawContext.canvas.nativeCanvas.drawText(dateFormatter.format(Instant.ofEpochMilli(sorted[index].effectiveAt)), coords[index].x - 15.dp.toPx(), size.height - 4.dp.toPx(), labelPaint)
+            }
+        }
+        Text("Все точки соответствуют фактическим измерениям.", color = Muted, style = MaterialTheme.typography.labelSmall)
+    }
 }
 
 @Composable
@@ -1758,19 +1836,36 @@ private fun AddExerciseDialog(onDismiss: () -> Unit, onSave: (String, String, St
 
 @Composable
 private fun AddMetricDialog(onDismiss: () -> Unit, onSave: (String, Double, String) -> Unit) {
-    var key by remember { mutableStateOf(metricOptions.first().first) }
+    var key by remember { mutableStateOf("Вес") }
     var value by remember { mutableStateOf("") }
     val units = LocalDisplayUnits.current
-    val unit = if (key == "Вес") units.weight else metricOptions.firstOrNull { it.first == key }?.second ?: ""
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Новый показатель") }, text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            metricOptions.forEach { (label, _) -> Row(verticalAlignment = Alignment.CenterVertically) { RadioButton(selected = key == label, onClick = { key = label }); Text(label) } }
-            OutlinedTextField(value, { value = it.filter { c -> c.isDigit() || c == '.' || c == ',' } }, label = { Text("Значение ($unit)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+    val catalog = listOf(
+        "Параметры тела" to listOf("Вес" to units.weight, "Рост" to "см", "Процент жира" to "%", "Мышечная масса" to "кг", "Размер ноги" to "EU"),
+        "Сердце" to listOf("Пульс в покое" to "уд/мин", "Средний пульс за день" to "уд/мин", "Максимальный пульс за день" to "уд/мин", "HRV" to "мс", "Пороговый пульс" to "уд/мин", "Максимальный пульс" to "уд/мин"),
+        "Сон и восстановление" to listOf("Продолжительность сна" to "мин", "Оценка сна" to "балл", "Глубокий сон" to "%", "Лёгкий сон" to "%", "REM-сон" to "%", "Стресс" to "балл"),
+        "Бег" to listOf("VO₂max" to "мл/кг/мин", "Уровень бега" to "балл", "Пороговый темп" to "сек/км", "Рекорд 1 km" to "сек", "Рекорд 5 km" to "сек", "Рекорд 10 km" to "сек", "Рекорд Half Marathon" to "сек", "Рекорд Marathon" to "сек"),
+        "Велосипед" to listOf("Мощность 1 мин" to "Вт", "Мощность 5 мин" to "Вт", "Мощность 10 мин" to "Вт", "Мощность 20 мин" to "Вт", "Мощность 30 мин" to "Вт", "Мощность 60 мин" to "Вт", "FTP" to "Вт")
+    )
+    val unit = catalog.flatMap { it.second }.firstOrNull { it.first == key }?.second ?: ""
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Добавить показатель") }, text = {
+        Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            catalog.forEach { (group, options) ->
+                Text(group, color = AccentBlue, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+                options.forEach { (label, _) ->
+                    Row(Modifier.fillMaxWidth().clickable { key = label }, verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = key == label, onClick = { key = label })
+                        Text(label)
+                    }
+                }
+            }
+            OutlinedTextField(value, { value = it.filter { c -> c.isDigit() || c == '.' || c == ',' } }, label = { Text("Значение ($unit)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
         }
-    }, confirmButton = { TextButton(enabled = value.isNotBlank(), onClick = { value.replace(',', '.').toDoubleOrNull()?.let {
+    }, confirmButton = { TextButton(enabled = value.isNotBlank(), onClick = {
+        value.replace(',', '.').toDoubleOrNull()?.let {
             val canonical = if (key == "Вес" && units.weight == "фунты") it / KG_TO_POUNDS else it
             onSave(key, canonical, if (key == "Вес") "кг" else unit)
-        } }) { Text("Сохранить") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } })
+        }
+    }) { Text("Сохранить") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } })
 }
 
 @Composable
