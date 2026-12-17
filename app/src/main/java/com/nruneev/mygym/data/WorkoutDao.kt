@@ -77,6 +77,9 @@ interface WorkoutDao {
     @Query("SELECT * FROM exercise_sets WHERE workoutId = :workoutId ORDER BY position")
     suspend fun getExerciseSets(workoutId: String): List<ExerciseSetEntity>
 
+    @Query("SELECT * FROM exercise_sets ORDER BY workoutId, position")
+    fun observeExerciseSets(): Flow<List<ExerciseSetEntity>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertExerciseSets(sets: List<ExerciseSetEntity>)
 
