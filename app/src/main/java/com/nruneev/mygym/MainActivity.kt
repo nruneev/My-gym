@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
@@ -530,6 +531,149 @@ private fun MyGymApp() {
         AlertDialog(onDismissRequest = { message = null }, title = { Text("Rigeqy") }, text = { Text(msg, modifier = Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) }, confirmButton = { TextButton(onClick = { message = null }) { Text("ОК") } })
     }
         }
+}
+
+
+@Composable
+private fun MonthlyProgressScreen(workouts: List<WorkoutEntity>) {
+    val zone = ZoneId.systemDefault()
+    val today = java.time.LocalDate.now(zone)
+    val month = YearMonth.from(today)
+    val previousMonth = month.minusMonths(1)
+    val currentStart = month.atDay(1)
+    val previousStart = previousMonth.atDay(1)
+    val previousEnd = previousMonth.atDay(today.dayOfMonth.coerceAtMost(previousMonth.lengthOfMonth()))
+    val current = workouts.filter {
+        val date = Instant.ofEpochMilli(it.startTime).atZone(zone).toLocalDate()
+        !date.isBefore(currentStart) && !date.isAfter(today)
+    }
+    val previous = workouts.filter {
+        val date = Instant.ofEpochMilli(it.startTime).atZone(zone).toLocalDate()
+        !date.isBefore(previousStart) && !date.isAfter(previousEnd)
+    }
+    val currentMinutes = current.sumOf { it.activeSeconds.coerceAtLeast(0) } / 60.0
+    val previousMinutes = previous.sumOf { it.activeSeconds.coerceAtLeast(0) } / 60.0
+    val units = LocalDisplayUnits.current
+    val currentHrRows = current.filter { it.avgHeartRate != null && it.activeSeconds > 0 }
+    val previousHrRows = previous.filter { it.avgHeartRate != null && it.activeSeconds > 0 }
+    val currentHr = currentHrRows.takeIf { it.isNotEmpty() }?.let { rows ->
+        rows.sumOf { it.avgHeartRate!!.toLong() * it.activeSeconds }.toDouble() / rows.sumOf { it.activeSeconds }
+    }
+    val previousHr = previousHrRows.takeIf { it.isNotEmpty() }?.let { rows ->
+        rows.sumOf { it.avgHeartRate!!.toLong() * it.activeSeconds }.toDouble() / rows.sumOf { it.activeSeconds }
+    }
+    val currentRpe = current.mapNotNull { it.rpe }.takeIf { it.isNotEmpty() }?.average()
+    val previousRpe = previous.mapNotNull { it.rpe }.takeIf { it.isNotEmpty() }?.average()
+    fun monthLabel(value: YearMonth) =
+        value.format(DateTimeFormatter.ofPattern("LLLL yyyy", Locale("ru"))).replaceFirstChar { it.uppercase(Locale("ru")) }
+
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(monthLabel(month) + " vs " + monthLabel(previousMonth), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Text("Сравнение одинакового периода: 1–" + today.dayOfMonth + " число каждого месяца", color = Muted, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        item { ProgressComparisonCard("Тренировки", current.size.toDouble(), previous.size.toDouble(), "шт.") }
+        item { ProgressComparisonCard("Активное время", currentMinutes, previousMinutes, "мин") }
+        item {
+            ProgressComparisonCard(
+                "Силовые тренировки",
+                current.count { it.sport == "Силовая" }.toDouble(),
+                previous.count { it.sport == "Силовая" }.toDouble(),
+                "шт."
+            )
+        }
+        item {
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Дистанция по видам спорта", fontWeight = FontWeight.Bold)
+                    listOf("Бег", "Велосипед", "Плавание").forEach { sport ->
+                        val currentMeters = current.filter { it.sport == sport }.sumOf { it.distanceMeters ?: 0.0 }
+                        val previousMeters = previous.filter { it.sport == sport }.sumOf { it.distanceMeters ?: 0.0 }
+                        val currentValue = distanceValue(currentMeters, sport, units)
+                        val previousValue = distanceValue(previousMeters, sport, units)
+                        val delta = currentValue - previousValue
+                        val deltaColor = when { delta > 0 -> Green; delta < 0 -> AccentRed; else -> Muted }
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(sport, fontWeight = FontWeight.SemiBold)
+                                Text(String.format(Locale.getDefault(), "%+.1f %s", delta, distanceUnit(sport, units)), color = deltaColor, style = MaterialTheme.typography.labelMedium)
+                            }
+                            Text(
+                                String.format(Locale.getDefault(), "%.1f %s сейчас · %.1f %s ранее", currentValue, distanceUnit(sport, units), previousValue, distanceUnit(sport, units)),
+                                color = Muted,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Интенсивность и нагрузка", fontWeight = FontWeight.Bold)
+                    ComparisonLine("Средний пульс", currentHr, previousHr, "уд/мин")
+                    ComparisonLine("Средний RPE", currentRpe, previousRpe, "/10")
+                }
+            }
+        }
+        item {
+            Text(
+                "В периоде сейчас: " + current.size + " тренировок · ранее: " + previous.size,
+                color = Muted,
+                style = MaterialTheme.typography.labelSmall
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProgressComparisonCard(label: String, current: Double, previous: Double, unit: String) {
+    val delta = current - previous
+    val percent = if (previous > 0.0) delta / previous * 100.0 else null
+    val color = when { delta > 0 -> Green; delta < 0 -> AccentRed; else -> Muted }
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(label, color = Muted, style = MaterialTheme.typography.labelMedium)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
+                Text(String.format(Locale.getDefault(), "%.1f", current) + " " + unit, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text(
+                    String.format(Locale.getDefault(), "%+.1f", delta) + " " + unit +
+                        (percent?.let { " · " + String.format(Locale.getDefault(), "%+.0f%%", it) } ?: ""),
+                    color = color,
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
+            Text("Предыдущий период: " + String.format(Locale.getDefault(), "%.1f", previous) + " " + unit, color = Muted, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun ComparisonLine(label: String, current: Double?, previous: Double?, unit: String) {
+    if (current == null && previous == null) return
+    val delta = if (current != null && previous != null) current - previous else null
+    val color = when { delta == null || delta == 0.0 -> Muted; delta > 0 -> AccentBlue; else -> AccentPurple }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(label, fontWeight = FontWeight.SemiBold)
+            Text(
+                "Сейчас: " + (current?.let { String.format(Locale.getDefault(), "%.1f", it) } ?: "—") +
+                    " " + unit + " · ранее: " + (previous?.let { String.format(Locale.getDefault(), "%.1f", it) } ?: "—") + " " + unit,
+                color = Muted,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+        if (delta != null) Text(String.format(Locale.getDefault(), "%+.1f", delta), color = color, fontWeight = FontWeight.Bold)
+    }
 }
 
 @Composable
