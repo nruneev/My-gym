@@ -215,6 +215,8 @@ private fun MyGymApp() {
     val scope = rememberCoroutineScope()
     var displayUnits by remember { mutableStateOf(DisplayUnits.load(context)) }
     var tab by remember { mutableIntStateOf(0) }
+    var analyticsPage by remember { mutableIntStateOf(0) }
+    var progressMonth by remember { mutableStateOf(YearMonth.now()) }
     var selectedWorkout by remember { mutableStateOf<String?>(null) }
     var showWorkoutDeleteConfirm by remember { mutableStateOf(false) }
     var showAddWorkout by remember { mutableStateOf(false) }
@@ -406,12 +408,11 @@ private fun MyGymApp() {
         Scaffold(
             containerColor = Bg,
             bottomBar = {                NavigationBar(containerColor = Panel, contentColor = Ink) {
-                    NavigationBarItem(selected = tab == 0, onClick = { tab = 0; selectedWorkout = null }, icon = { Icon(Icons.Default.Analytics, null) }, label = { Text("Статистика") })
-                    NavigationBarItem(selected = tab == 1, onClick = { tab = 1; selectedWorkout = null }, icon = { Icon(Icons.Default.TrendingUp, null) }, label = { Text("Прогресс") })
-                    NavigationBarItem(selected = tab == 2, onClick = { tab = 2; selectedWorkout = null }, icon = { Icon(Icons.Default.History, null) }, label = { Text("Тренировки") })
-                    NavigationBarItem(selected = tab == 3, onClick = { tab = 3; selectedWorkout = null }, icon = { Icon(Icons.Default.FitnessCenter, null) }, label = { Text("Упражнения") })
-                    NavigationBarItem(selected = tab == 4, onClick = { tab = 4; selectedWorkout = null }, icon = { Icon(Icons.Default.Person, null) }, label = { Text("Профиль") })
-                    NavigationBarItem(selected = tab == 5, onClick = { tab = 5; selectedWorkout = null }, icon = { Icon(Icons.Default.MoreHoriz, null) }, label = { Text("Ещё") })
+                    NavigationBarItem(selected = tab == 0, onClick = { tab = 0; selectedWorkout = null }, icon = { Icon(Icons.Default.Analytics, null) }, label = { Text("Аналитика") })
+                    NavigationBarItem(selected = tab == 1, onClick = { tab = 1; selectedWorkout = null }, icon = { Icon(Icons.Default.History, null) }, label = { Text("Тренировки") })
+                    NavigationBarItem(selected = tab == 2, onClick = { tab = 2; selectedWorkout = null }, icon = { Icon(Icons.Default.FitnessCenter, null) }, label = { Text("Упражнения") })
+                    NavigationBarItem(selected = tab == 3, onClick = { tab = 3; selectedWorkout = null }, icon = { Icon(Icons.Default.Person, null) }, label = { Text("Профиль") })
+                    NavigationBarItem(selected = tab == 4, onClick = { tab = 4; selectedWorkout = null }, icon = { Icon(Icons.Default.MoreHoriz, null) }, label = { Text("Ещё") })
                 }
             }
         ) { padding ->
@@ -420,16 +421,19 @@ private fun MyGymApp() {
                     Column(Modifier.weight(1f)) {
                         Text("RIGEQY", color = AccentRed, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                         Text(
-                            if (selectedWorkout != null) "Тренировка" else listOf("Статистика", "Прогресс", "Тренировки", "Упражнения", "Профиль", "Настройки")[tab],
+                            if (selectedWorkout != null) "Тренировка" else listOf("Аналитика", "Тренировки", "Упражнения", "Профиль", "Настройки")[tab],
                             style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold
                         )
                     }
                     if (tab == 0 && selectedWorkout == null) {
-                        IconButton(onClick = { exportStatisticsImage(context, workouts, selectedMonth) }) {
-                            Icon(Icons.Default.Share, contentDescription = "Экспорт статистики")
+                        IconButton(onClick = {
+                            if (analyticsPage == 0) exportStatisticsImage(context, workouts, selectedMonth)
+                            else exportProgressImage(context, workouts, progressMonth, LocalDisplayUnits.current)
+                        }) {
+                            Icon(Icons.Default.Share, contentDescription = if (analyticsPage == 0) "Экспорт статистики" else "Экспорт прогресса")
                         }
                     }
-                    if (tab == 2 && selectedWorkout == null && corosConnected) {
+                    if (tab == 1 && selectedWorkout == null && corosConnected) {
                         IconButton(onClick = {
                             if (!corosSyncing) scope.launch {
                                 corosSyncing = true
@@ -447,7 +451,7 @@ private fun MyGymApp() {
                             else Icon(Icons.Default.Refresh, contentDescription = "Синхронизировать COROS за месяц")
                         }
                     }
-                    if (tab == 3) IconButton(onClick = { showAddExercise = true }) { Icon(Icons.Default.Add, "Добавить упражнение") }
+                    if (tab == 2) IconButton(onClick = { showAddExercise = true }) { Icon(Icons.Default.Add, "Добавить упражнение") }
                     if (selectedWorkout != null) IconButton(onClick = { showWorkoutDeleteConfirm = true }) { Icon(Icons.Default.Delete, "Удалить тренировку", tint = AccentRed) }
                 }
                 when {
@@ -455,11 +459,30 @@ private fun MyGymApp() {
                         val workout = workouts.firstOrNull { it.id == selectedWorkout }
                         if (workout != null) WorkoutDetails(workout, dao, showDeleteConfirm = showWorkoutDeleteConfirm, onDeleteConfirmChange = { showWorkoutDeleteConfirm = it }, onMessage = { message = it }, onBack = { selectedWorkout = null }, onDeleted = { selectedWorkout = null; showWorkoutDeleteConfirm = false })
                     }
-                    tab == 0 -> StatisticsScreen(workouts, dao, selectedMonth, { selectedMonth = selectedMonth.minusMonths(1) }, { selectedMonth = selectedMonth.plusMonths(1) })
-                    tab == 1 -> MonthlyProgressScreen(workouts)
-                    tab == 2 -> WorkoutsScreen(workouts, filterSport, { filterSport = it }, onOpen = { selectedWorkout = it }, onImport = { importLauncher.launch(arrayOf("application/octet-stream", "application/vnd.ant.fit", "*/*")) }, onAdd = { showAddWorkout = true })
-                    tab == 3 -> ExercisesScreen(exercises, workouts, onAdd = { showAddExercise = true })
-                    tab == 4 -> ProfileScreen(metrics = metrics, onAdd = { showMetric = true })
+                    tab == 0 -> {
+                        Column(Modifier.fillMaxSize()) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp)
+                                    .background(Panel, RoundedCornerShape(24.dp)).padding(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                listOf("Статистика", "Прогресс").forEachIndexed { index, label ->
+                                    Box(
+                                        Modifier.weight(1f).background(
+                                            if (analyticsPage == index) AccentPurple.copy(alpha = 0.22f) else Color.Transparent,
+                                            RoundedCornerShape(20.dp)
+                                        ).clickable { analyticsPage = index }.padding(vertical = 10.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) { Text(label, fontWeight = FontWeight.SemiBold) }
+                                }
+                            }
+                            if (analyticsPage == 0) StatisticsScreen(workouts, dao, selectedMonth, { selectedMonth = selectedMonth.minusMonths(1) }, { selectedMonth = selectedMonth.plusMonths(1) })
+                            else MonthlyProgressScreen(workouts, progressMonth, { progressMonth = progressMonth.minusMonths(1) }, { progressMonth = progressMonth.plusMonths(1) })
+                        }
+                    }
+                    tab == 1 -> WorkoutsScreen(workouts, filterSport, { filterSport = it }, onOpen = { selectedWorkout = it }, onImport = { importLauncher.launch(arrayOf("application/octet-stream", "application/vnd.ant.fit", "*/*")) }, onAdd = { showAddWorkout = true })
+                    tab == 2 -> ExercisesScreen(exercises, workouts, onAdd = { showAddExercise = true })
+                    tab == 3 -> ProfileScreen(metrics = metrics, onAdd = { showMetric = true })
                     else -> SettingsScreen(
                         units = displayUnits,
                         onUnitsChange = { updated ->
@@ -535,83 +558,81 @@ private fun MyGymApp() {
 
 
 @Composable
-private fun MonthlyProgressScreen(workouts: List<WorkoutEntity>) {
+private fun MonthlyProgressScreen(
+    workouts: List<WorkoutEntity>,
+    currentMonth: YearMonth,
+    previous: () -> Unit,
+    next: () -> Unit
+) {
     val zone = ZoneId.systemDefault()
-    val today = java.time.LocalDate.now(zone)
-    val month = YearMonth.from(today)
-    val previousMonth = month.minusMonths(1)
-    val currentStart = month.atDay(1)
-    val previousStart = previousMonth.atDay(1)
-    val previousEnd = previousMonth.atDay(today.dayOfMonth.coerceAtMost(previousMonth.lengthOfMonth()))
-    val current = workouts.filter {
-        val date = Instant.ofEpochMilli(it.startTime).atZone(zone).toLocalDate()
-        !date.isBefore(currentStart) && !date.isAfter(today)
-    }
-    val previous = workouts.filter {
-        val date = Instant.ofEpochMilli(it.startTime).atZone(zone).toLocalDate()
-        !date.isBefore(previousStart) && !date.isAfter(previousEnd)
-    }
+    val previousMonth = currentMonth.minusMonths(1)
+    val current = workouts.filter { YearMonth.from(Instant.ofEpochMilli(it.startTime).atZone(zone)) == currentMonth }
+    val earlier = workouts.filter { YearMonth.from(Instant.ofEpochMilli(it.startTime).atZone(zone)) == previousMonth }
     val currentMinutes = current.sumOf { it.activeSeconds.coerceAtLeast(0) } / 60.0
-    val previousMinutes = previous.sumOf { it.activeSeconds.coerceAtLeast(0) } / 60.0
+    val previousMinutes = earlier.sumOf { it.activeSeconds.coerceAtLeast(0) } / 60.0
     val units = LocalDisplayUnits.current
     val currentHrRows = current.filter { it.avgHeartRate != null && it.activeSeconds > 0 }
-    val previousHrRows = previous.filter { it.avgHeartRate != null && it.activeSeconds > 0 }
-    val currentHr = currentHrRows.takeIf { it.isNotEmpty() }?.let { rows ->
-        rows.sumOf { it.avgHeartRate!!.toLong() * it.activeSeconds }.toDouble() / rows.sumOf { it.activeSeconds }
-    }
-    val previousHr = previousHrRows.takeIf { it.isNotEmpty() }?.let { rows ->
-        rows.sumOf { it.avgHeartRate!!.toLong() * it.activeSeconds }.toDouble() / rows.sumOf { it.activeSeconds }
-    }
+    val previousHrRows = earlier.filter { it.avgHeartRate != null && it.activeSeconds > 0 }
+    val currentHr = currentHrRows.takeIf { it.isNotEmpty() }?.let { rows -> rows.sumOf { it.avgHeartRate!!.toLong() * it.activeSeconds }.toDouble() / rows.sumOf { it.activeSeconds } }
+    val previousHr = previousHrRows.takeIf { it.isNotEmpty() }?.let { rows -> rows.sumOf { it.avgHeartRate!!.toLong() * it.activeSeconds }.toDouble() / rows.sumOf { it.activeSeconds } }
     val currentRpe = current.mapNotNull { it.rpe }.takeIf { it.isNotEmpty() }?.average()
-    val previousRpe = previous.mapNotNull { it.rpe }.takeIf { it.isNotEmpty() }?.average()
-    fun monthLabel(value: YearMonth) =
-        value.format(DateTimeFormatter.ofPattern("LLLL yyyy", Locale("ru"))).replaceFirstChar { it.uppercase(Locale("ru")) }
-
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
+    val previousRpe = earlier.mapNotNull { it.rpe }.takeIf { it.isNotEmpty() }?.average()
+    fun label(value: YearMonth) = value.format(DateTimeFormatter.ofPattern("LLLL yyyy", Locale("ru"))).replaceFirstChar { it.uppercase(Locale("ru")) }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(monthLabel(month) + " vs " + monthLabel(previousMonth), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                    Text("Сравнение одинакового периода: 1–" + today.dayOfMonth + " число каждого месяца", color = Muted, style = MaterialTheme.typography.bodySmall)
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = previous) { Icon(Icons.Default.ArrowBack, "Предыдущая пара месяцев") }
+                        Text(label(currentMonth) + " — " + label(previousMonth), modifier = Modifier.weight(1f), textAlign = TextAlign.Center, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                        IconButton(onClick = next, enabled = currentMonth < YearMonth.now()) { Icon(Icons.Default.ArrowForward, "Следующая пара месяцев") }
+                    }
+                    Text("Сравнение полных календарных месяцев", modifier = Modifier.align(Alignment.CenterHorizontally), color = Muted, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
-        item { ProgressComparisonCard("Тренировки", current.size.toDouble(), previous.size.toDouble(), "шт.") }
+        item { ProgressComparisonCard("Тренировки", current.size.toDouble(), earlier.size.toDouble(), "шт.") }
         item { ProgressComparisonCard("Активное время", currentMinutes, previousMinutes, "мин") }
+        item { ProgressComparisonCard("Силовые тренировки", current.count { it.sport == "Силовая" }.toDouble(), earlier.count { it.sport == "Силовая" }.toDouble(), "шт.") }
         item {
-            ProgressComparisonCard(
-                "Силовые тренировки",
-                current.count { it.sport == "Силовая" }.toDouble(),
-                previous.count { it.sport == "Силовая" }.toDouble(),
-                "шт."
-            )
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Text("Активное время по видам спорта", fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(9.dp).background(AccentBlue, RoundedCornerShape(50))); Spacer(Modifier.width(5.dp)); Text(label(previousMonth).substringBefore(' '), color = Muted, style = MaterialTheme.typography.labelSmall) }
+                        Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(9.dp).background(Green, RoundedCornerShape(50))); Spacer(Modifier.width(5.dp)); Text(label(currentMonth).substringBefore(' '), color = Muted, style = MaterialTheme.typography.labelSmall) }
+                    }
+                    val sportRows = listOf("Велосипед", "Бег", "Силовая", "Плавание")
+                    val seconds = sportRows.map { sport ->
+                        val now = current.filter { it.sport == sport }.sumOf { it.activeSeconds.coerceAtLeast(0) }
+                        val before = earlier.filter { it.sport == sport }.sumOf { it.activeSeconds.coerceAtLeast(0) }
+                        Triple(sport, before, now)
+                    }
+                    val maxSeconds = seconds.maxOfOrNull { maxOf(it.second, it.third) }?.coerceAtLeast(1L) ?: 1L
+                    seconds.forEach { (sport, before, now) ->
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(sport, fontWeight = FontWeight.SemiBold)
+                            listOf(before to AccentBlue, now to Green).forEach { (value, color) ->
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.weight(1f).height(9.dp).background(Bg, RoundedCornerShape(8.dp))) {
+                                        Box(Modifier.fillMaxWidth((value.toFloat() / maxSeconds).coerceIn(0f,1f)).fillMaxHeight().background(color, RoundedCornerShape(8.dp)))
+                                    }
+                                    Text("  ${value / 3600} ч ${value % 3600 / 60} мин", modifier = Modifier.width(92.dp), color = Muted, style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
         item {
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Дистанция по видам спорта", fontWeight = FontWeight.Bold)
                     listOf("Бег", "Велосипед", "Плавание").forEach { sport ->
-                        val currentMeters = current.filter { it.sport == sport }.sumOf { it.distanceMeters ?: 0.0 }
-                        val previousMeters = previous.filter { it.sport == sport }.sumOf { it.distanceMeters ?: 0.0 }
-                        val currentValue = distanceValue(currentMeters, sport, units)
-                        val previousValue = distanceValue(previousMeters, sport, units)
-                        val delta = currentValue - previousValue
-                        val deltaColor = when { delta > 0 -> Green; delta < 0 -> AccentRed; else -> Muted }
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(sport, fontWeight = FontWeight.SemiBold)
-                                Text(String.format(Locale.getDefault(), "%+.1f %s", delta, distanceUnit(sport, units)), color = deltaColor, style = MaterialTheme.typography.labelMedium)
-                            }
-                            Text(
-                                String.format(Locale.getDefault(), "%.1f %s сейчас · %.1f %s ранее", currentValue, distanceUnit(sport, units), previousValue, distanceUnit(sport, units)),
-                                color = Muted,
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
+                        val now = distanceValue(current.filter { it.sport == sport }.sumOf { it.distanceMeters ?: 0.0 }, sport, units)
+                        val before = distanceValue(earlier.filter { it.sport == sport }.sumOf { it.distanceMeters ?: 0.0 }, sport, units)
+                        ComparisonLine(sport, now, before, distanceUnit(sport, units))
                     }
                 }
             }
@@ -626,11 +647,17 @@ private fun MonthlyProgressScreen(workouts: List<WorkoutEntity>) {
             }
         }
         item {
-            Text(
-                "В периоде сейчас: " + current.size + " тренировок · ранее: " + previous.size,
-                color = Muted,
-                style = MaterialTheme.typography.labelSmall
-            )
+            val history = (5 downTo 0).map { currentMonth.minusMonths(it.toLong()) }
+            val values = history.map { m -> workouts.filter { YearMonth.from(Instant.ofEpochMilli(it.startTime).atZone(zone)) == m }.sumOf { it.activeSeconds.coerceAtLeast(0) } / 3600f }
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Динамика активного времени", fontWeight = FontWeight.Bold)
+                    SimpleLineChart(values, Modifier.fillMaxWidth().height(100.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        history.forEach { Text(it.format(DateTimeFormatter.ofPattern("LLL", Locale("ru"))).replaceFirstChar { c -> c.uppercase(Locale("ru")) }, color = Muted, style = MaterialTheme.typography.labelSmall) }
+                    }
+                }
+            }
         }
     }
 }
@@ -1893,6 +1920,90 @@ private suspend fun migrateLegacySessions(context: Context, dao: WorkoutDao) {
         }
         if (newSets.isNotEmpty()) dao.upsertExerciseSets(newSets)
     }
+}
+
+private fun exportProgressImage(context: Context, workouts: List<WorkoutEntity>, currentMonth: YearMonth, units: DisplayUnits) {
+    runCatching {
+        val previousMonth = currentMonth.minusMonths(1)
+        val zone = ZoneId.systemDefault()
+        val current = workouts.filter { YearMonth.from(Instant.ofEpochMilli(it.startTime).atZone(zone)) == currentMonth }
+        val previous = workouts.filter { YearMonth.from(Instant.ofEpochMilli(it.startTime).atZone(zone)) == previousMonth }
+        val width = 1080
+        val height = 1500
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = NativeCanvas(bitmap)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val ink = android.graphics.Color.rgb(37,42,39)
+        val muted = android.graphics.Color.rgb(115,122,115)
+        val panel = android.graphics.Color.rgb(250,251,248)
+        val blue = android.graphics.Color.rgb(128,190,255)
+        val green = android.graphics.Color.rgb(114,184,138)
+        canvas.drawColor(android.graphics.Color.rgb(240,242,237))
+        fun text(value: String, x: Float, y: Float, size: Float, color: Int = ink, bold: Boolean = false) {
+            paint.color=color; paint.textSize=size; paint.typeface=android.graphics.Typeface.create("sans-serif", if(bold) 1 else 0); paint.style=Paint.Style.FILL
+            canvas.drawText(value,x,y,paint)
+        }
+        fun card(top: Float, bottom: Float) {
+            paint.color=panel; paint.style=Paint.Style.FILL
+            canvas.drawRoundRect(RectF(36f,top,1044f,bottom),28f,28f,paint)
+        }
+        fun monthLabel(m: YearMonth)=m.format(DateTimeFormatter.ofPattern("LLLL yyyy",Locale("ru"))).replaceFirstChar { it.uppercase(Locale("ru")) }
+        text("RIGEQY  ·  ПРОГРЕСС",56f,76f,30f,android.graphics.Color.rgb(228,93,98),true)
+        text(monthLabel(currentMonth),56f,145f,48f,ink,true)
+        text("Сравнение с ${monthLabel(previousMonth)}",56f,190f,27f,muted)
+        val metrics = listOf(
+            Triple("Тренировки",current.size.toDouble(),previous.size.toDouble()),
+            Triple("Активное время",current.sumOf { it.activeSeconds }.toDouble()/3600.0,previous.sumOf { it.activeSeconds }.toDouble()/3600.0),
+            Triple("Силовые",current.count { it.sport=="Силовая" }.toDouble(),previous.count { it.sport=="Силовая" }.toDouble())
+        )
+        var top=225f
+        metrics.forEach { (name,now,before) ->
+            card(top,top+145f)
+            text(name,66f,top+48f,27f,muted,true)
+            val unit=if(name=="Активное время") " ч" else if(name=="Тренировки"||name=="Силовые") " шт." else ""
+            text(String.format(Locale.getDefault(),"%.1f",now)+unit,66f,top+105f,42f,ink,true)
+            val delta=now-before
+            text(String.format(Locale.getDefault(),"%+.1f",delta)+unit+" к предыдущему месяцу",540f,top+96f,24f,if(delta>=0) green else android.graphics.Color.rgb(228,93,98),true)
+            top+=160f
+        }
+        card(top,top+620f)
+        text("Активное время по видам спорта",66f,top+55f,30f,ink,true)
+        val sportsList=listOf("Велосипед","Бег","Силовая","Плавание")
+        val maxSec=sportsList.maxOf { sport -> maxOf(current.filter{it.sport==sport}.sumOf{it.activeSeconds},previous.filter{it.sport==sport}.sumOf{it.activeSeconds}) }.coerceAtLeast(1)
+        sportsList.forEachIndexed { index,sport ->
+            val y=top+130f+index*125f
+            text(sport,66f,y,25f,ink,true)
+            val before=previous.filter{it.sport==sport}.sumOf{it.activeSeconds}
+            val now=current.filter{it.sport==sport}.sumOf{it.activeSeconds}
+            val barLeft=280f; val barWidth=650f
+            listOf(before to blue,now to green).forEachIndexed { row,pair ->
+                val yy=y+20f+row*34f
+                paint.color=android.graphics.Color.rgb(232,233,226)
+                canvas.drawRoundRect(RectF(barLeft,yy,barLeft+barWidth,yy+18f),9f,9f,paint)
+                paint.color=pair.second
+                canvas.drawRoundRect(RectF(barLeft,yy,barLeft+barWidth*pair.first.toFloat()/maxSec,yy+18f),9f,9f,paint)
+            }
+        }
+        top+=660f
+        card(top,top+210f)
+        text("Дистанция",66f,top+52f,30f,ink,true)
+        listOf("Бег","Велосипед","Плавание").forEachIndexed { i,sport ->
+            val now=current.filter{it.sport==sport}.sumOf{it.distanceMeters?:0.0}
+            val before=previous.filter{it.sport==sport}.sumOf{it.distanceMeters?:0.0}
+            val shownNow=distanceValue(now,sport,units); val shownBefore=distanceValue(before,sport,units)
+            text("$sport: ${String.format(Locale.getDefault(),"%.1f",shownNow)} / ${String.format(Locale.getDefault(),"%.1f",shownBefore)} ${distanceUnit(sport,units)}",66f,top+105f+i*38f,23f,muted)
+        }
+        val values=android.content.ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME,"Rigeqy-progress-$currentMonth.png")
+            put(MediaStore.Images.Media.MIME_TYPE,"image/png")
+            put(MediaStore.Images.Media.RELATIVE_PATH,"Pictures/Rigeqy")
+        }
+        val uri=context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values) ?: error("Не удалось сохранить изображение")
+        context.contentResolver.openOutputStream(uri)?.use { if(!bitmap.compress(Bitmap.CompressFormat.PNG,100,it)) error("Ошибка записи PNG") }
+        bitmap.recycle()
+        val intent=Intent(Intent.ACTION_SEND).apply { type="image/png"; putExtra(Intent.EXTRA_STREAM,uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        context.startActivity(Intent.createChooser(intent,"Поделиться прогрессом"))
+    }.onFailure { android.widget.Toast.makeText(context,"Не удалось экспортировать прогресс: ${it.message}",android.widget.Toast.LENGTH_LONG).show() }
 }
 
 private fun exportStatisticsImage(context: Context, workouts: List<WorkoutEntity>, month: YearMonth) {
