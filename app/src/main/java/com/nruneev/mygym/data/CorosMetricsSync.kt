@@ -6,13 +6,13 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-data class CorosSyncResult(val saved: Int, val errors: List<String>, val syncedAt: Long)
+data class CorosMetricsSyncResult(val saved: Int, val errors: List<String>, val syncedAt: Long)
 
 object CorosMetricsSync {
     private val date8 = Regex("""20\d{6}""")
     private val isoDate = Regex("""20\d{2}-\d{2}-\d{2}""")
 
-    suspend fun sync(context: Context, dao: WorkoutDao): CorosSyncResult {
+    suspend fun sync(context: Context, dao: WorkoutDao): CorosMetricsSyncResult {
         val errors = mutableListOf<String>()
         val values = mutableListOf<ProfileMetricEntity>()
 
@@ -101,6 +101,6 @@ object CorosMetricsSync {
 
         val unique = values.distinctBy { it.metricKey to it.sourceKey }
         unique.forEach { dao.upsertMetric(it) }
-        return CorosSyncResult(unique.size, errors, System.currentTimeMillis())
+        return CorosMetricsSyncResult(unique.size, errors, System.currentTimeMillis())
     }
 }
