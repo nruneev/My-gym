@@ -1928,8 +1928,19 @@ private fun exportProgressImage(context: Context, workouts: List<WorkoutEntity>,
         val zone = ZoneId.systemDefault()
         val current = workouts.filter { YearMonth.from(Instant.ofEpochMilli(it.startTime).atZone(zone)) == currentMonth }
         val previous = workouts.filter { YearMonth.from(Instant.ofEpochMilli(it.startTime).atZone(zone)) == previousMonth }
+        val history = (5 downTo 0).map { currentMonth.minusMonths(it.toLong()) }
+        val historyHours = history.map { m -> workouts.filter { YearMonth.from(Instant.ofEpochMilli(it.startTime).atZone(zone)) == m }.sumOf { it.activeSeconds.coerceAtLeast(0) } / 3600f }
+        fun fmt(v: Double) = String.format(Locale.getDefault(), "%.1f", v)
+        fun avgHr(rows: List<WorkoutEntity>): Double? {
+            val valid = rows.filter { it.avgHeartRate != null && it.activeSeconds > 0 }
+            return valid.takeIf { it.isNotEmpty() }?.let { list -> list.sumOf { it.avgHeartRate!!.toLong() * it.activeSeconds }.toDouble() / list.sumOf { it.activeSeconds } }
+        }
+        val currentHr = avgHr(current)
+        val previousHr = avgHr(previous)
+        val currentRpe = current.mapNotNull { it.rpe }.takeIf { it.isNotEmpty() }?.average()
+        val previousRpe = previous.mapNotNull { it.rpe }.takeIf { it.isNotEmpty() }?.average()
         val width = 1080
-        val height = 1800
+        val height = 2280
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = NativeCanvas(bitmap)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -1938,6 +1949,8 @@ private fun exportProgressImage(context: Context, workouts: List<WorkoutEntity>,
         val panel = android.graphics.Color.rgb(250,251,248)
         val blue = android.graphics.Color.rgb(128,190,255)
         val green = android.graphics.Color.rgb(114,184,138)
+        val red = android.graphics.Color.rgb(228,93,98)
+        val purple = android.graphics.Color.rgb(128,93,151)
         canvas.drawColor(android.graphics.Color.rgb(240,242,237))
         fun text(value: String, x: Float, y: Float, size: Float, color: Int = ink, bold: Boolean = false) {
             paint.color=color; paint.textSize=size; paint.typeface=android.graphics.Typeface.create("sans-serif", if(bold) 1 else 0); paint.style=Paint.Style.FILL
@@ -1947,67 +1960,80 @@ private fun exportProgressImage(context: Context, workouts: List<WorkoutEntity>,
             paint.color=panel; paint.style=Paint.Style.FILL
             canvas.drawRoundRect(RectF(36f,top,1044f,bottom),28f,28f,paint)
         }
-        fun monthLabel(m: YearMonth)=m.format(DateTimeFormatter.ofPattern("LLLL yyyy",Locale("ru"))).replaceFirstChar { it.uppercase(Locale("ru")) }
-        text("RIGEQY  ·  ПРОГРЕСС",56f,76f,30f,android.graphics.Color.rgb(228,93,98),true)
+        fun monthLabel(m: YearMonth) = m.format(DateTimeFormatter.ofPattern("LLLL yyyy",Locale("ru"))).replaceFirstChar { it.uppercase(Locale("ru")) }
+        text("RIGEQY  ·  ПРОГРЕСС",56f,76f,30f,red,true)
         text(monthLabel(currentMonth),56f,145f,48f,ink,true)
-        text("Сравнение с ${monthLabel(previousMonth)}",56f,190f,27f,muted)
+        text("Сравнение с " + monthLabel(previousMonth),56f,190f,27f,muted)
         val metrics = listOf(
             Triple("Тренировки",current.size.toDouble(),previous.size.toDouble()),
-            Triple("Активное время",current.sumOf { it.activeSeconds }.toDouble()/3600.0,previous.sumOf { it.activeSeconds }.toDouble()/3600.0),
+            Triple("Активное время",current.sumOf { it.activeSeconds.coerceAtLeast(0) } / 3600.0,previous.sumOf { it.activeSeconds.coerceAtLeast(0) } / 3600.0),
             Triple("Силовые",current.count { it.sport=="Силовая" }.toDouble(),previous.count { it.sport=="Силовая" }.toDouble())
         )
         var top=225f
         metrics.forEach { (name,now,before) ->
             card(top,top+145f)
             text(name,66f,top+48f,27f,muted,true)
-            val unit=if(name=="Активное время") " ч" else if(name=="Тренировки"||name=="Силовые") " шт." else ""
-            text(String.format(Locale.getDefault(),"%.1f",now)+unit,66f,top+105f,42f,ink,true)
+            val unit=if(name=="Активное время") " ч" else " шт."
+            text(fmt(now)+unit,66f,top+105f,42f,ink,true)
             val delta=now-before
-            text(String.format(Locale.getDefault(),"%+.1f",delta)+unit+" к предыдущему месяцу",540f,top+96f,24f,if(delta>=0) green else android.graphics.Color.rgb(228,93,98),true)
+            text(String.format(Locale.getDefault(),"%+.1f",delta)+unit+" к предыдущему месяцу",490f,top+96f,23f,if(delta>=0) green else red,true)
             top+=160f
         }
         card(top,top+620f)
         text("Активное время по видам спорта",66f,top+55f,30f,ink,true)
-        val sportsList=listOf("Велосипед","Бег","Силовая","Плавание")
-        val maxSec=sportsList.maxOf { sport -> maxOf(current.filter{it.sport==sport}.sumOf{it.activeSeconds},previous.filter{it.sport==sport}.sumOf{it.activeSeconds}) }.coerceAtLeast(1)
-        sportsList.forEachIndexed { index,sport ->
-            val y=top+130f+index*125f
+        text(previousMonth.month.getDisplayName(java.time.format.TextStyle.SHORT,Locale("ru")),66f,top+100f,20f,blue,true)
+        text(currentMonth.month.getDisplayName(java.time.format.TextStyle.SHORT,Locale("ru")),280f,top+100f,20f,green,true)
+        val sportList=listOf("Велосипед","Бег","Силовая","Плавание")
+        val maxSec=sportList.maxOf { sport -> maxOf(current.filter{it.sport==sport}.sumOf{it.activeSeconds},previous.filter{it.sport==sport}.sumOf{it.activeSeconds}) }.coerceAtLeast(1)
+        sportList.forEachIndexed { index,sport ->
+            val y=top+145f+index*115f
             text(sport,66f,y,25f,ink,true)
             val before=previous.filter{it.sport==sport}.sumOf{it.activeSeconds}
             val now=current.filter{it.sport==sport}.sumOf{it.activeSeconds}
-            val barLeft=280f; val barWidth=650f
             listOf(before to blue,now to green).forEachIndexed { row,pair ->
-                val yy=y+20f+row*34f
+                val yy=y+18f+row*34f
                 paint.color=android.graphics.Color.rgb(232,233,226)
-                canvas.drawRoundRect(RectF(barLeft,yy,barLeft+barWidth,yy+18f),9f,9f,paint)
+                canvas.drawRoundRect(RectF(280f,yy,930f,yy+18f),9f,9f,paint)
                 paint.color=pair.second
-                canvas.drawRoundRect(RectF(barLeft,yy,barLeft+barWidth*pair.first.toFloat()/maxSec,yy+18f),9f,9f,paint)
+                canvas.drawRoundRect(RectF(280f,yy,280f+650f*pair.first.toFloat()/maxSec,yy+18f),9f,9f,paint)
+                text((pair.first/3600).toString()+" ч "+(pair.first%3600/60)+" мин",940f,yy+16f,18f,muted)
             }
         }
         top+=660f
-        card(top,top+210f)
-        text("Дистанция",66f,top+52f,30f,ink,true)
+        card(top,top+230f)
+        text("Дистанция по видам спорта",66f,top+52f,30f,ink,true)
         listOf("Бег","Велосипед","Плавание").forEachIndexed { i,sport ->
-            val now=current.filter{it.sport==sport}.sumOf{it.distanceMeters?:0.0}
-            val before=previous.filter{it.sport==sport}.sumOf{it.distanceMeters?:0.0}
-            val shownNow=distanceValue(now,sport,units); val shownBefore=distanceValue(before,sport,units)
-            text("$sport: ${String.format(Locale.getDefault(),"%.1f",shownNow)} / ${String.format(Locale.getDefault(),"%.1f",shownBefore)} ${distanceUnit(sport,units)}",66f,top+105f+i*38f,23f,muted)
+            val now=distanceValue(current.filter{it.sport==sport}.sumOf{it.distanceMeters?:0.0},sport,units)
+            val before=distanceValue(previous.filter{it.sport==sport}.sumOf{it.distanceMeters?:0.0},sport,units)
+            val unit=distanceUnit(sport,units)
+            text(sport+": "+fmt(now)+" / "+fmt(before)+" "+unit,66f,top+108f+i*48f,23f,muted)
+            text(String.format(Locale.getDefault(),"%+.1f",now-before),850f,top+108f+i*48f,23f,if(now>=before) blue else purple,true)
         }
-        top += 240f
+        top+=250f
         card(top,top+190f)
-        text("Динамика активного времени",66f,top+48f,28f,ink,true)
-        val history=(5 downTo 0).map { currentMonth.minusMonths(it.toLong()) }
-        val hours=history.map { m -> workouts.filter { YearMonth.from(Instant.ofEpochMilli(it.startTime).atZone(zone))==m }.sumOf { it.activeSeconds.coerceAtLeast(0) }/3600f }
-        val maxHours=hours.maxOrNull()?.coerceAtLeast(0.1f) ?: 0.1f
-        val plotLeft=100f; val plotTop=top+75f; val plotWidth=880f; val plotHeight=75f
-        val points=hours.mapIndexed { i,v -> android.graphics.PointF(plotLeft+plotWidth*i/5f,plotTop+plotHeight-(v/maxHours)*plotHeight) }
-        paint.color=green; paint.strokeWidth=6f; paint.style=Paint.Style.STROKE
+        text("Интенсивность и нагрузка",66f,top+52f,30f,ink,true)
+        text("Средний пульс",66f,top+105f,24f,ink,true)
+        text("Сейчас: "+(currentHr?.let{fmt(it)} ?: "—")+" уд/мин · ранее: "+(previousHr?.let{fmt(it)} ?: "—")+" уд/мин",66f,top+140f,21f,muted)
+        text("Средний RPE: "+(currentRpe?.let{fmt(it)} ?: "—")+"/10 · ранее: "+(previousRpe?.let{fmt(it)} ?: "—")+"/10",66f,top+175f,21f,muted)
+        top+=210f
+        card(top,top+310f)
+        text("Динамика активного времени",66f,top+50f,30f,ink,true)
+        val maxHours=historyHours.maxOrNull()?.coerceAtLeast(0.1f) ?: 0.1f
+        val plotLeft=120f; val plotTop=top+100f; val plotWidth=830f; val plotHeight=125f
+        val points=historyHours.mapIndexed { i,v -> android.graphics.PointF(plotLeft+plotWidth*i/(historyHours.size-1),plotTop+plotHeight-(v/maxHours)*plotHeight) }
+        paint.color=muted; paint.strokeWidth=2f; paint.style=Paint.Style.STROKE
+        for(step in 0..3) {
+            val y=plotTop+plotHeight-plotHeight*step/3f
+            canvas.drawLine(plotLeft,y,plotLeft+plotWidth,y,paint)
+            text(fmt(maxHours*step/3.0),92f,y+7f,17f,muted)
+        }
+        paint.color=green; paint.strokeWidth=7f
         for(i in 0 until points.lastIndex) canvas.drawLine(points[i].x,points[i].y,points[i+1].x,points[i+1].y,paint)
         paint.style=Paint.Style.FILL
-        points.forEach { canvas.drawCircle(it.x,it.y,7f,paint) }
-        history.forEachIndexed { i,m -> text(m.format(DateTimeFormatter.ofPattern("LLL",Locale("ru"))),plotLeft+plotWidth*i/5f-18f,top+177f,18f,muted) }
+        points.forEach { canvas.drawCircle(it.x,it.y,9f,paint) }
+        history.forEachIndexed { i,m -> text(m.format(DateTimeFormatter.ofPattern("LLL",Locale("ru"))).replaceFirstChar { it.uppercase(Locale("ru")) },plotLeft+plotWidth*i/(history.size-1)-20f,top+280f,18f,muted) }
         val values=android.content.ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME,"Rigeqy-progress-$currentMonth.png")
+            put(MediaStore.Images.Media.DISPLAY_NAME,"Rigeqy-progress-"+currentMonth+".png")
             put(MediaStore.Images.Media.MIME_TYPE,"image/png")
             put(MediaStore.Images.Media.RELATIVE_PATH,"Pictures/Rigeqy")
         }
@@ -2016,7 +2042,7 @@ private fun exportProgressImage(context: Context, workouts: List<WorkoutEntity>,
         bitmap.recycle()
         val intent=Intent(Intent.ACTION_SEND).apply { type="image/png"; putExtra(Intent.EXTRA_STREAM,uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         context.startActivity(Intent.createChooser(intent,"Поделиться прогрессом"))
-    }.onFailure { android.widget.Toast.makeText(context,"Не удалось экспортировать прогресс: ${it.message}",android.widget.Toast.LENGTH_LONG).show() }
+    }.onFailure { android.widget.Toast.makeText(context,"Не удалось экспортировать прогресс: "+it.message,android.widget.Toast.LENGTH_LONG).show() }
 }
 
 private fun exportStatisticsImage(context: Context, workouts: List<WorkoutEntity>, month: YearMonth) {
