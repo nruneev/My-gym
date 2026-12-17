@@ -95,6 +95,9 @@ interface WorkoutDao {
     @Query("SELECT * FROM profile_metrics WHERE metricKey = :key ORDER BY effectiveAt DESC LIMIT 1")
     suspend fun latestMetric(key: String): ProfileMetricEntity?
 
+    @Query("SELECT * FROM profile_metrics WHERE metricKey = :key AND source = :source AND sourceKey = :sourceKey LIMIT 1")
+    suspend fun findMetric(key: String, source: String, sourceKey: String): ProfileMetricEntity?
+
     @Transaction
     suspend fun replaceSamples(workoutId: String, samples: List<WorkoutSampleEntity>) {
         deleteSamples(workoutId)
