@@ -9,6 +9,10 @@ import android.graphics.RectF
 import android.provider.MediaStore
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.database.sqlite.SQLiteDatabase
+import android.os.Process
 import android.os.Build
 import android.Manifest
 import androidx.activity.ComponentActivity
@@ -59,6 +63,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.nruneev.mygym.data.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.flow.first
 import org.json.JSONArray
@@ -117,9 +122,51 @@ private fun formatDistance(meters: Double, sport: String, units: DisplayUnits): 
 private fun weightValue(kg: Double, units: DisplayUnits) = if (units.weight == "фунты") kg * KG_TO_POUNDS else kg
 
 class MainActivity : ComponentActivity() {
+    private val crashReportFile by lazy { File(filesDir, "last-crash.txt") }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MyGymApp() }
+        installCrashReporter()
+        val previousCrash = runCatching { crashReportFile.takeIf { it.exists() }?.readText() }.getOrNull()
+        setContent {
+            if (previousCrash != null) {
+                CrashReportScreen(
+                    report = previousCrash,
+                    onShare = {
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, "Rigeqy — отчёт о сбое")
+                            putExtra(Intent.EXTRA_TEXT, previousCrash)
+                        }
+                        startActivity(Intent.createChooser(send, "Отправить отчёт"))
+                    },
+                    onContinue = {
+                        crashReportFile.delete()
+                        recreate()
+                    }
+                )
+            } else {
+                MyGymApp()
+            }
+        }
+    }
+
+    private fun installCrashReporter() {
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            runCatching {
+                crashReportFile.writeText(buildString {
+                    appendLine("Rigeqy crash report")
+                    appendLine("Time: ${java.time.Instant.now()}")
+                    appendLine("Thread: ${thread.name}")
+                    appendLine("Android: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
+                    appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}")
+                    appendLine()
+                    appendLine(error.stackTraceToString())
+                })
+            }
+            previous?.uncaughtException(thread, error)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -127,6 +174,31 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
     }
 
+}
+
+@Composable
+private fun CrashReportScreen(report: String, onShare: () -> Unit, onContinue: () -> Unit) {
+    MaterialTheme {
+        Surface(modifier = Modifier.fillMaxSize(), color = Bg) {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(24.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text("Обнаружен предыдущий сбой", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "Rigeqy сохранил технический отчёт. Отправь его разработчику — по нему можно определить причину вылета.",
+                    textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(20.dp))
+                Button(onClick = onShare, modifier = Modifier.fillMaxWidth()) { Text("Отправить отчёт") }
+                OutlinedButton(onClick = onContinue, modifier = Modifier.fillMaxWidth()) { Text("Продолжить запуск") }
+                Spacer(Modifier.height(8.dp))
+                Text("Отчёт сохранён локально до продолжения запуска.", style = MaterialTheme.typography.bodySmall, color = Muted)
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -240,11 +312,38 @@ private fun MyGymApp() {
                     }
                 } ?: error("Не удалось открыть архив")
                 require(found) { "В архиве нет базы My Gym" }
+
+                // Validate the restored database before touching the current one.
+                val validationDb = SQLiteDatabase.openDatabase(temp.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
+                try {
+                    validationDb.rawQuery("PRAGMA integrity_check", null).use { cursor ->
+                        require(cursor.moveToFirst() && cursor.getString(0) == "ok") {
+                            "Резервная копия содержит повреждённую базу данных"
+                        }
+                    }
+                    val restoredVersion = validationDb.version
+                    require(restoredVersion in 1..2) {
+                        "Неподдерживаемая версия базы данных: $restoredVersion"
+                    }
+                } finally {
+                    validationDb.close()
+                }
+
+                // Close Room, replace the database and restart the process. The old
+                // Compose DAO/Flow instances must never be used after replacement.
                 AppDatabase.closeInstance()
-                temp.copyTo(context.getDatabasePath("mygym.db"), overwrite = true)
-                File(context.getDatabasePath("mygym.db").path + "-wal").delete()
-                File(context.getDatabasePath("mygym.db").path + "-shm").delete()
-                message = "Копия восстановлена. Перезапусти приложение для обновления данных."
+                val databaseFile = context.getDatabasePath("mygym.db")
+                File(databaseFile.path + "-wal").delete()
+                File(databaseFile.path + "-shm").delete()
+                temp.copyTo(databaseFile, overwrite = true)
+
+                message = "Копия восстановлена. Перезапускаю Rigeqy…"
+                delay(500)
+                val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
+                    ?: error("Не удалось перезапустить Rigeqy")
+                launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                context.startActivity(launchIntent)
+                Process.killProcess(Process.myPid())
             }.onFailure { message = "Не удалось восстановить копию: ${it.message}" }
         }
     }
