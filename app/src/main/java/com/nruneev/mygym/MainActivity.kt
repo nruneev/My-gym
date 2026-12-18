@@ -3047,18 +3047,20 @@ private fun BikeAnalyticsScreen(
     val ftpHistory = metrics.filter { it.metricKey == "FTP" }.sortedBy { it.effectiveAt }
     val monthFtpHistory = ftpHistory.filter { it.effectiveAt >= monthStart && it.effectiveAt < nextMonthStart }
     val ftpWindowHistory = ftpHistory.filter { it.effectiveAt >= historyStart && it.effectiveAt < nextMonthStart }
-    val ftpAnchor = ftpHistory.lastOrNull { it.effectiveAt < historyStart }
-    val ftpChartHistory = (listOfNotNull(ftpAnchor) + ftpWindowHistory).distinctBy { it.effectiveAt }.sortedBy { it.effectiveAt }
+    val nextMonthFtpHistory = ftpHistory.filter { it.effectiveAt >= nextMonthStart && it.effectiveAt <= forecastEnd }
     val forecastPoints = ftpWindowHistory
-    val forecast = if (forecastPoints.size >= 2) {
-        val meanX = forecastPoints.map { it.effectiveAt.toDouble() }.average()
-        val meanY = forecastPoints.map { it.value }.average()
-        val denominator = forecastPoints.sumOf { (it.effectiveAt.toDouble() - meanX) * (it.effectiveAt.toDouble() - meanX) }
-        val slope = if (denominator == 0.0) 0.0 else forecastPoints.sumOf { (it.effectiveAt.toDouble() - meanX) * (it.value - meanY) } / denominator
-        (meanY + slope * (forecastEnd - meanX)).coerceAtLeast(0.0)
-    } else {
-        forecastPoints.lastOrNull()?.value ?: ftpAnchor?.value
-    }
+    val forecast = if (nextMonthFtpHistory.isEmpty()) {
+        if (forecastPoints.size >= 2) {
+            val meanX = forecastPoints.map { it.effectiveAt.toDouble() }.average()
+            val meanY = forecastPoints.map { it.value }.average()
+            val denominator = forecastPoints.sumOf { (it.effectiveAt.toDouble() - meanX) * (it.effectiveAt.toDouble() - meanX) }
+            val slope = if (denominator == 0.0) 0.0 else forecastPoints.sumOf { (it.effectiveAt.toDouble() - meanX) * (it.value - meanY) } / denominator
+            (meanY + slope * (forecastEnd - meanX)).coerceAtLeast(0.0)
+        } else {
+            forecastPoints.lastOrNull()?.value
+        }
+    } else null
+    val ftpChartHistory = ftpWindowHistory + nextMonthFtpHistory
     val savedFtp = ftpHistory.lastOrNull { it.effectiveAt < nextMonthStart }
     val restingHr = metrics.filter { it.metricKey == "Пульс в покое" }.maxByOrNull { it.effectiveAt }?.value
     val maxHr = metrics.filter { it.metricKey == "Максимальный пульс" }.maxByOrNull { it.effectiveAt }?.value
@@ -3115,40 +3117,46 @@ private fun BikeAnalyticsScreen(
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("История FTP", fontWeight = FontWeight.Bold)
-                    Text("2 предыдущих месяца · выбранный месяц · прогноз на месяц вперёд", color = Muted, style = MaterialTheme.typography.labelSmall)
-                    if (ftpChartHistory.isEmpty() || forecast == null) {
-                        Text("Недостаточно данных для построения истории FTP и прогноза.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    Text("2 предыдущих месяца · выбранный месяц · следующий месяц", color = Muted, style = MaterialTheme.typography.labelSmall)
+                    if (ftpChartHistory.isEmpty()) {
+                        Text("За выбранный период пока нет подтверждённых значений FTP.", color = Muted, style = MaterialTheme.typography.bodySmall)
                     } else {
-                        val chartValues = ftpChartHistory.map { it.value.toFloat() } + forecast.toFloat()
-                        val chartTimes = ftpChartHistory.map { it.effectiveAt } + forecastEnd
+                        val chartValues = ftpChartHistory.map { it.value.toFloat() } + listOfNotNull(forecast?.toFloat())
+                        val chartTimes = ftpChartHistory.map { it.effectiveAt } + listOfNotNull(forecast?.let { forecastEnd })
                         val chartLabels = ftpChartHistory.map { DateTimeFormatter.ofPattern("dd.MM", Locale("ru")).withZone(zone).format(Instant.ofEpochMilli(it.effectiveAt)) } +
-                            DateTimeFormatter.ofPattern("dd.MM", Locale("ru")).withZone(zone).format(Instant.ofEpochMilli(forecastEnd))
+                            listOfNotNull(forecast?.let { DateTimeFormatter.ofPattern("dd.MM", Locale("ru")).withZone(zone).format(Instant.ofEpochMilli(forecastEnd)) })
                         SimpleLineChart(
                             values = chartValues,
                             labels = chartLabels,
                             modifier = Modifier.fillMaxWidth().height(150.dp),
                             stepLine = true,
                             timestamps = chartTimes,
-                            forecastFromIndex = chartValues.size - 2
+                            forecastFromIndex = forecast?.let { chartValues.size - 2 }
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                 Box(Modifier.width(18.dp).height(3.dp).background(Green))
                                 Text("Подтверждённый FTP", color = Muted, style = MaterialTheme.typography.labelSmall)
                             }
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                Box(Modifier.width(18.dp).height(3.dp).background(AccentYellow))
-                                Text("Прогноз", color = Muted, style = MaterialTheme.typography.labelSmall)
+                            if (forecast != null) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Box(Modifier.width(18.dp).height(3.dp).background(AccentYellow))
+                                    Text("Прогноз", color = Muted, style = MaterialTheme.typography.labelSmall)
+                                }
                             }
                         }
-                        ftpWindowHistory.takeLast(6).asReversed().forEach { point ->
+                        (ftpWindowHistory + nextMonthFtpHistory).takeLast(6).asReversed().forEach { point ->
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Text(DateTimeFormatter.ofPattern("dd.MM.yy", Locale("ru")).withZone(zone).format(Instant.ofEpochMilli(point.effectiveAt)), Modifier.weight(1f), color = Muted, style = MaterialTheme.typography.bodySmall)
                                 Text("Подтверждён", Modifier.weight(1f), color = Muted, style = MaterialTheme.typography.bodySmall)
                                 Text("${point.value.toInt()} Вт", fontWeight = FontWeight.SemiBold)
                             }
                         }
-                        Text("Прогноз: ${forecast.toInt()} Вт · линейный тренд по подтверждениям за видимый период.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                        if (forecast != null) {
+                            Text("Прогноз на следующий месяц: ${forecast.toInt()} Вт · линейный тренд по подтверждениям за видимый период.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                        } else {
+                            Text("За следующий месяц уже есть подтверждённые значения FTP — прогноз не строится.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                 }
             }
