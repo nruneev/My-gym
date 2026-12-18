@@ -2,6 +2,11 @@ package com.nruneev.mygym
 
 import android.content.Context
 import android.content.Intent
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas as NativeCanvas
 import android.graphics.Paint
@@ -83,6 +88,16 @@ import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
+
+private const val FTP_NOTIFICATION_CHANNEL = "ftp_estimates"
+private fun postFtpEstimateNotification(context: Context, watts: Int) {
+    val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) manager.createNotificationChannel(NotificationChannel(FTP_NOTIFICATION_CHANNEL, "Оценки FTP", NotificationManager.IMPORTANCE_DEFAULT))
+    val intent = Intent(context, MainActivity::class.java).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP }
+    val pending = PendingIntent.getActivity(context, 7102, intent, PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
+    val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(context, FTP_NOTIFICATION_CHANNEL) else Notification.Builder(context)
+    manager.notify(7102, builder.setSmallIcon(R.mipmap.ic_launcher).setContentTitle("Новая оценка FTP").setContentText("Rigeqy рассчитала FTP: $watts Вт. Открой велоаналитику, чтобы проверить и подтвердить значение.").setContentIntent(pending).setAutoCancel(true).build())
+}
 
 private var Bg by mutableStateOf(Color(0xFFF0F2ED))
 private var Panel by mutableStateOf(Color(0xFFFAFBF8))
@@ -258,7 +273,12 @@ private fun MyGymApp() {
     var corosSyncing by remember { mutableStateOf(false) }
     var corosMetricsSyncing by remember { mutableStateOf(false) }
     var lastMetricsSync by remember { mutableStateOf(context.getSharedPreferences("coros_metrics", Context.MODE_PRIVATE).getLong("last_sync", 0L)) }
-    val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val prefs = context.getSharedPreferences("ftp_notifications", Context.MODE_PRIVATE)
+        val watts = prefs.getInt("pending_watts", 0)
+        if (granted && watts > 0) postFtpEstimateNotification(context, watts)
+        prefs.edit().remove("pending_watts").apply()
+    }
     var selectedMetric by remember { mutableStateOf("Длительность") }
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
@@ -536,7 +556,13 @@ private fun MyGymApp() {
                                 0 -> StatisticsScreen(workouts, dao, selectedMonth, darkTheme, { selectedMonth = selectedMonth.minusMonths(1) }, { selectedMonth = selectedMonth.plusMonths(1) })
                                 1 -> MonthlyProgressScreen(workouts, progressMonth, { progressMonth = progressMonth.minusMonths(1) }, { progressMonth = progressMonth.plusMonths(1) })
                                 2 -> TrainingLoadScreen(workouts, loadMonth, { loadMonth = loadMonth.minusMonths(1) }, { loadMonth = loadMonth.plusMonths(1) })
-                                else -> BikeAnalyticsScreen(workouts, allWorkoutSamples, metrics, bikeMonth, { bikeMonth = bikeMonth.minusMonths(1) }, { bikeMonth = bikeMonth.plusMonths(1) }, { value, at -> scope.launch { dao.upsertMetric(ProfileMetricEntity(metricKey = "FTP", value = value, unit = "Вт", effectiveAt = at, source = "MANUAL", sourceKey = "bike-analytics-" + at + "-" + UUID.randomUUID().toString())); message = "FTP " + value.toInt() + " Вт сохранён в профиле" } })
+                                else -> BikeAnalyticsScreen(workouts, allWorkoutSamples, metrics, bikeMonth, { bikeMonth = bikeMonth.minusMonths(1) }, { bikeMonth = bikeMonth.plusMonths(1) }, { value, at -> scope.launch { dao.upsertMetric(ProfileMetricEntity(metricKey = "FTP", value = value, unit = "Вт", effectiveAt = at, source = "MANUAL", sourceKey = "bike-analytics-" + at + "-" + UUID.randomUUID().toString())); message = "FTP " + value.toInt() + " Вт сохранён в профиле" } }, { value, _ ->
+                                    val prefs = context.getSharedPreferences("ftp_notifications", Context.MODE_PRIVATE)
+                                    if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                                        prefs.edit().putInt("pending_watts", value.toInt()).apply()
+                                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    } else postFtpEstimateNotification(context, value.toInt())
+                                })
                             }
                         }
                     }
@@ -2984,8 +3010,10 @@ private fun BikeAnalyticsScreen(
     month: YearMonth,
     previous: () -> Unit,
     next: () -> Unit,
-    onSaveFtp: (Double, Long) -> Unit
+    onSaveFtp: (Double, Long) -> Unit,
+    onNewEstimate: (Double, Long) -> Unit
 ) {
+    val context = LocalContext.current
     val zone = ZoneId.systemDefault()
     val monthWorkouts = workouts.filter { it.sport == "Велосипед" && YearMonth.from(Instant.ofEpochMilli(it.startTime).atZone(zone)) == month }
     val monthIds = monthWorkouts.map { it.id }.toSet()
@@ -2993,12 +3021,28 @@ private fun BikeAnalyticsScreen(
     val bests = remember(workouts, samples) { bikePowerBests(workouts, samples) }
     val ftpHistory = metrics.filter { it.metricKey == "FTP" }.sortedBy { it.effectiveAt }
     val savedFtp = ftpHistory.lastOrNull()
-    val ftp = savedFtp?.value
+    val restingHr = metrics.filter { it.metricKey == "Пульс в покое" }.maxByOrNull { it.effectiveAt }?.value
+    val maxHr = metrics.filter { it.metricKey == "Максимальный пульс" }.maxByOrNull { it.effectiveAt }?.value
+    val workoutEstimates = remember(workouts, samples, restingHr, maxHr) { workoutFtpEstimates(workouts, samples, restingHr, maxHr) }
+    val latestEstimate = workoutEstimates.lastOrNull()
+    LaunchedEffect(latestEstimate?.startTime) {
+        val latest = latestEstimate ?: return@LaunchedEffect
+        val prefs = context.getSharedPreferences("ftp_notifications", Context.MODE_PRIVATE)
+        val seen = prefs.getLong("last_seen_estimate_at", 0L)
+        if (seen == 0L) prefs.edit().putLong("last_seen_estimate_at", latest.startTime).apply()
+        else if (latest.startTime > seen) {
+            prefs.edit().putLong("last_seen_estimate_at", latest.startTime).apply()
+            onNewEstimate(latest.ftp, latest.startTime)
+        }
+    }
+    val estimate = bests[1200]?.watts?.times(0.95)
+    val ftp = savedFtp?.value ?: estimate
     val monthTitle = month.format(DateTimeFormatter.ofPattern("LLLL yyyy", Locale("ru"))).replaceFirstChar { it.uppercase(Locale("ru")) }
     val zoneData = ftp?.takeIf { it > 0 }?.let { bikeZones(monthWorkouts, monthSamples, it) }
     val names = listOf("Z1", "Z2", "Z3", "Z4", "Z5", "Z6", "Z7")
     val ranges = listOf("≤55%", "56–75%", "76–90%", "91–105%", "106–120%", "121–150%", ">150%")
     val colors = listOf(AccentBlue, Green, AccentYellow, AccentRed, AccentPurple, Color(0xFFCE8C55), Color(0xFFB85D75))
+    var confirmFtp by remember { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
@@ -3013,7 +3057,7 @@ private fun BikeAnalyticsScreen(
                             Column(Modifier.padding(12.dp)) {
                                 Text("Подтверждённый FTP", color = Muted, style = MaterialTheme.typography.labelSmall)
                                 Text(ftp?.let { it.toInt().toString() + " Вт" } ?: "—", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineSmall)
-                                Text(if (savedFtp == null) "Не задан", color = Muted, style = MaterialTheme.typography.labelSmall)
+                                Text(if (savedFtp == null) "По 20-минутному отрезку", color = Muted, style = MaterialTheme.typography.labelSmall)
                             }
                         }
                         Card(Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = Bg)) {
@@ -3049,6 +3093,17 @@ private fun BikeAnalyticsScreen(
                                 Text("${point.value.toInt()} Вт", fontWeight = FontWeight.SemiBold)
                             }
                         }
+                    }
+                }
+            }
+        }
+        item {
+            if (estimate != null && (savedFtp == null || estimate > savedFtp.value * 1.02)) {
+                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Новая оценка FTP", fontWeight = FontWeight.Bold)
+                        Text("${estimate.toInt()} Вт · 95% лучшей непрерывной 20-минутной мощности", color = Muted, style = MaterialTheme.typography.bodySmall)
+                        Button(onClick = { confirmFtp = true }, modifier = Modifier.fillMaxWidth()) { Text("Подтвердить FTP") }
                     }
                 }
             }
@@ -3111,4 +3166,12 @@ private fun BikeAnalyticsScreen(
             }
         }
     }
+    if (confirmFtp && estimate != null) AlertDialog(
+        onDismissRequest = { confirmFtp = false },
+        title = { Text("Подтвердить FTP") },
+        text = { Text("Сохранить ${estimate.toInt()} Вт в профиль? Значение не будет сохранено без подтверждения.") },
+        confirmButton = { TextButton(onClick = { bests[1200]?.let { onSaveFtp(estimate, it.startTime) }; confirmFtp = false }) { Text("Сохранить") } },
+        dismissButton = { TextButton(onClick = { confirmFtp = false }) { Text("Отмена") } }
+    )
+
 }
