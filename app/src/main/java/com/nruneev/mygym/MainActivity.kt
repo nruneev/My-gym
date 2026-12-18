@@ -2452,7 +2452,7 @@ private fun MetricLineChart(
 
 
 @Composable
-private fun SimpleLineChart(values: List<Float>, labels: List<String>, modifier: Modifier = Modifier) {
+private fun SimpleLineChart(values: List<Float>, labels: List<String>, modifier: Modifier = Modifier, stepLine: Boolean = false) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Canvas(Modifier.weight(1f).fillMaxWidth()) {
             if (values.size < 2) return@Canvas
@@ -2477,7 +2477,15 @@ private fun SimpleLineChart(values: List<Float>, labels: List<String>, modifier:
             val points = values.mapIndexed { index, value ->
                 androidx.compose.ui.geometry.Offset(left + plotWidth * index / (values.size - 1), top + plotHeight - (value / maxValue) * plotHeight)
             }
-            for (i in 0 until points.lastIndex) drawLine(Green, points[i], points[i+1], strokeWidth = 2.5.dp.toPx(), cap = StrokeCap.Round)
+            for (i in 0 until points.lastIndex) {
+                if (stepLine) {
+                    val corner = androidx.compose.ui.geometry.Offset(points[i + 1].x, points[i].y)
+                    drawLine(Green, points[i], corner, strokeWidth = 2.5.dp.toPx(), cap = StrokeCap.Butt)
+                    drawLine(Green, corner, points[i + 1], strokeWidth = 2.5.dp.toPx(), cap = StrokeCap.Butt)
+                } else {
+                    drawLine(Green, points[i], points[i + 1], strokeWidth = 2.5.dp.toPx(), cap = StrokeCap.Round)
+                }
+            }
             points.forEach { drawCircle(Green, 3.5.dp.toPx(), it) }
         }
         Row(Modifier.fillMaxWidth().padding(start = 34.dp, end = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -2881,6 +2889,41 @@ private fun workoutFtpEstimates(workouts: List<WorkoutEntity>, samples: List<Wor
         }.sortedBy { it.startTime }
 }
 
+/**
+ * Builds a COROS-inspired step history: workout estimates are aggregated into 14-day
+ * buckets (median), then small changes below 2% are ignored. Confirmed FTP entries
+ * are always retained. This is a transparent smoothing heuristic, not COROS's formula.
+ */
+private fun ftpStepHistory(
+    confirmed: List<ProfileMetricEntity>,
+    estimates: List<WorkoutFtpEstimate>
+): List<Triple<Long, Double, String>> {
+    val bucketMillis = 14L * 24L * 60L * 60L * 1000L
+    val calculated = estimates
+        .groupBy { Math.floorDiv(it.startTime, bucketMillis) }
+        .values
+        .mapNotNull { bucket ->
+            val sortedValues = bucket.map { it.ftp }.sorted()
+            if (sortedValues.isEmpty()) return@mapNotNull null
+            val median = if (sortedValues.size % 2 == 1) {
+                sortedValues[sortedValues.size / 2]
+            } else {
+                (sortedValues[sortedValues.size / 2 - 1] + sortedValues[sortedValues.size / 2]) / 2.0
+            }
+            Triple(bucket.maxOf { it.startTime }, median, "Расчёт")
+        }
+    val all = (confirmed.map { Triple(it.effectiveAt, it.value, "Подтв.") } + calculated)
+        .sortedBy { it.first }
+    val result = mutableListOf<Triple<Long, Double, String>>()
+    all.forEach { point ->
+        val previous = result.lastOrNull()
+        val changedEnough = previous == null ||
+            kotlin.math.abs(point.second - previous.second) / previous.second.coerceAtLeast(1.0) >= 0.02
+        if (point.third == "Подтв." || changedEnough) result += point
+    }
+    return result
+}
+
 private fun bikePowerBests(workouts: List<WorkoutEntity>, samples: List<WorkoutSampleEntity>): Map<Int, BikePowerBest> {
     val ids = workouts.filter { it.sport == "Велосипед" }.map { it.id }.toSet()
     val best = mutableMapOf<Int, BikePowerBest>()
@@ -2999,15 +3042,15 @@ private fun BikeAnalyticsScreen(
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("История FTP", fontWeight = FontWeight.Bold)
-                    val historyPoints = (ftpHistory.map { Triple(it.effectiveAt, it.value, "Подтв.") } +
-                        workoutEstimates.map { Triple(it.startTime, it.ftp, "Расчёт") }).sortedBy { it.first }.takeLast(24)
+                    val historyPoints = ftpStepHistory(ftpHistory, workoutEstimates).takeLast(24)
                     if (historyPoints.isEmpty()) {
                         Text("Пока нет подходящих тренировок. Для расчёта добавь в профиль пульс покоя и максимальный пульс.", color = Muted, style = MaterialTheme.typography.bodySmall)
                     } else {
                         SimpleLineChart(
                             historyPoints.map { it.second.toFloat() },
                             historyPoints.map { DateTimeFormatter.ofPattern("dd.MM", Locale("ru")).withZone(zone).format(Instant.ofEpochMilli(it.first)) },
-                            Modifier.fillMaxWidth().height(150.dp)
+                            Modifier.fillMaxWidth().height(150.dp),
+                            stepLine = true
                         )
                         Text("Расчётные точки — тренировки; подтверждённые — сохранённый FTP.", color = Muted, style = MaterialTheme.typography.labelSmall)
                         historyPoints.takeLast(6).asReversed().forEach { point ->
