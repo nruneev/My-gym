@@ -3266,7 +3266,7 @@ private fun CyclingTrainingLoadSection(
                 val incompleteDays = result.days.count { !it.isComplete }
                 if (incompleteDays > 0) {
                     Text(
-                        "Есть дни с неполными данными (\${incompleteDays}). Тренировки без мощности или актуального FTP отмечены отдельно и не считаются днями отдыха.",
+                        "Есть дни с неполными данными (${incompleteDays}). Тренировки без мощности или актуального FTP отмечены отдельно и не считаются днями отдыха.",
                         color = AccentYellow,
                         style = MaterialTheme.typography.labelSmall
                     )
@@ -3278,7 +3278,7 @@ private fun CyclingTrainingLoadSection(
                 recentWorkouts.forEachIndexed { index, ride ->
                     val date = Instant.ofEpochMilli(ride.startTime).atZone(ZoneId.systemDefault()).format(historyFormatter)
                     val details = when (ride.status) {
-                        CyclingLoadStatus.SCORED -> "NP \${ride.normalizedPower?.let { it.toInt().toString() } ?: "—"} Вт · IF \${ride.intensityFactor?.let { String.format(Locale.getDefault(), "%.2f", it) } ?: "—"}"
+                        CyclingLoadStatus.SCORED -> "NP ${ride.normalizedPower?.let { it.toInt().toString() } ?: "—"} Вт · IF ${ride.intensityFactor?.let { String.format(Locale.getDefault(), "%.2f", it) } ?: "—"}"
                         CyclingLoadStatus.MISSING_FTP -> "Нет подтверждённого FTP на дату тренировки"
                         CyclingLoadStatus.MISSING_POWER -> "Нет записей мощности"
                         CyclingLoadStatus.INSUFFICIENT_POWER_DATA -> "Недостаточно непрерывных данных мощности"
@@ -3290,8 +3290,8 @@ private fun CyclingTrainingLoadSection(
                         }
                         if (ride.status == CyclingLoadStatus.SCORED) {
                             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text("\${ride.tss?.let { it.toInt().toString() } ?: "—"} TSS", fontWeight = FontWeight.SemiBold)
-                                Text("FTP \${ride.ftp?.toInt() ?: "—"} Вт", color = Muted, style = MaterialTheme.typography.labelSmall)
+                                Text("${ride.tss?.let { it.toInt().toString() } ?: "—"} TSS", fontWeight = FontWeight.SemiBold)
+                                Text("FTP ${ride.ftp?.toInt() ?: "—"} Вт", color = Muted, style = MaterialTheme.typography.labelSmall)
                             }
                         } else {
                             Text("—", color = Muted, fontWeight = FontWeight.SemiBold)
