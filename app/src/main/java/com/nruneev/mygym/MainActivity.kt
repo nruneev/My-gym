@@ -263,6 +263,7 @@ private fun MyGymApp() {
     var progressMonth by remember { mutableStateOf(YearMonth.now()) }
     var loadMonth by remember { mutableStateOf(YearMonth.now()) }
     var bikeMonth by remember { mutableStateOf(YearMonth.now()) }
+    var runMonth by remember { mutableStateOf(YearMonth.now()) }
     var selectedWorkout by remember { mutableStateOf<String?>(null) }
     var showWorkoutDeleteConfirm by remember { mutableStateOf(false) }
     var showAddWorkout by remember { mutableStateOf(false) }
@@ -544,7 +545,7 @@ private fun MyGymApp() {
                                     .background(Panel, RoundedCornerShape(24.dp)).padding(4.dp),
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                listOf("Статистика", "Прогресс", "Нагрузка", "Велосипед").forEachIndexed { index, label ->
+                                listOf("Статистика", "Прогресс", "Нагрузка", "Велосипед", "Бег").forEachIndexed { index, label ->
                                     Box(
                                         Modifier.weight(1f).background(
                                             if (analyticsPage == index) AccentPurple.copy(alpha = 0.22f) else Color.Transparent,
@@ -565,6 +566,7 @@ private fun MyGymApp() {
                                         notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                                     } else postFtpEstimateNotification(context, value.toInt())
                                 })
+                                4 -> RunAnalyticsScreen(workouts, runMonth, { runMonth = runMonth.minusMonths(1) }, { runMonth = runMonth.plusMonths(1) })
                             }
                         }
                     }
@@ -3330,6 +3332,54 @@ private fun BikeAnalyticsScreen(
 }
 
 
+@Composable
+private fun RunAnalyticsScreen(workouts: List<WorkoutEntity>, month: YearMonth, previous: () -> Unit, next: () -> Unit) {
+    val zone = ZoneId.systemDefault()
+    val runs = workouts.filter { it.sport == "Бег" }
+    val monthRuns = runs.filter { YearMonth.from(Instant.ofEpochMilli(it.startTime).atZone(zone)) == month }
+    val load = remember(runs) { calculateOverallTrainingLoad(runs, zone) }
+    val monthLoad = load.filter { YearMonth.from(it.date) == month }
+    val latest = monthLoad.lastOrNull()
+    val distance = monthRuns.sumOf { it.distanceMeters ?: 0.0 }
+    val seconds = monthRuns.sumOf { if (it.activeSeconds > 0) it.activeSeconds else it.durationSeconds }
+    val paceRows = monthRuns.filter { (it.distanceMeters ?: 0.0) > 0 && (it.activeSeconds > 0 || it.durationSeconds > 0) }
+    val pace = paceRows.map { (if (it.activeSeconds > 0) it.activeSeconds else it.durationSeconds).toDouble() / ((it.distanceMeters ?: 1.0) / 1000.0) }.average().takeIf { paceRows.isNotEmpty() }
+    val hr = monthRuns.mapNotNull { it.avgHeartRate }.takeIf { it.isNotEmpty() }?.average()
+    val title = month.format(DateTimeFormatter.ofPattern("LLLL yyyy", Locale("ru"))).replaceFirstChar { it.uppercase(Locale("ru")) }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) { IconButton(onClick = previous) { Icon(Icons.Default.ArrowBack, "Предыдущий месяц") }; Text(title, Modifier.weight(1f), textAlign = TextAlign.Center, fontWeight = FontWeight.Bold); IconButton(onClick = next, enabled = month < YearMonth.now()) { Icon(Icons.Default.ArrowForward, "Следующий месяц") } }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(monthRuns.size.toString() to "Тренировок", String.format(Locale.getDefault(), "%.1f км", distance / 1000.0) to "Дистанция", (pace.takeIf { it != null }?.let { String.format(Locale.getDefault(), "%d:%02d /км", it.toInt()/60, it.toInt()%60) } ?: "—") to "Средний темп", (seconds / 3600).toString() + " ч " + ((seconds % 3600) / 60) + " м" to "Время").forEach { m ->
+                        Card(Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = Bg)) { Column(Modifier.padding(8.dp)) { Text(m.first, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, maxLines = 1); Text(m.second, color = Muted, style = MaterialTheme.typography.labelSmall) } }
+                    }
+                }
+            }
+        } }
+        item { Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Фитнес / Усталость (бег)", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+            if (latest == null) Text("Недостаточно данных. Заполни RPE у беговых тренировок: без оценки усилия тренировка не считается отдыхом и не изменяет нагрузку.", color = Muted, style = MaterialTheme.typography.bodySmall)
+            else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { CyclingLoadSummaryMetric("Фитнес", String.format(Locale.getDefault(), "%.1f", latest.ctl), "CTL · 42 дня", AccentPurple, Modifier.weight(1f)); CyclingLoadSummaryMetric("Усталость", String.format(Locale.getDefault(), "%.1f", latest.atl), "ATL · 7 дней", Color(0xFFE779AA), Modifier.weight(1f)); CyclingLoadSummaryMetric("Баланс", String.format(Locale.getDefault(), "%+.1f", latest.tsb), "TSB", Green, Modifier.weight(1f)) }
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) { CyclingLoadLegend(AccentPurple, "Фитнес"); CyclingLoadLegend(Color(0xFFE779AA), "Усталость") }
+                CyclingLoadChart(monthLoad, false, Modifier.fillMaxWidth().height(150.dp))
+                Text("Расчёт отдельный, только для бега. Нагрузка: длительность в минутах × RPE; CTL — 42 дня, ATL — 7 дней.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                HorizontalDivider(color = Muted.copy(alpha = 0.18f)); Text("Баланс нагрузки · TSB", fontWeight = FontWeight.SemiBold); CyclingLoadLegend(Green, "Баланс"); CyclingLoadChart(monthLoad, true, Modifier.fillMaxWidth().height(120.dp))
+            }
+        } } }
+        item { Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Темп и пульс", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+            Text(pace?.let { String.format(Locale.getDefault(), "%d:%02d /км", it.toInt()/60, it.toInt()%60) } ?: "Нет данных о темпе", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineSmall)
+            Text(hr?.let { "Средний пульс: " + it.toInt() + " уд/мин" } ?: "Нет данных о пульсе", color = Muted, style = MaterialTheme.typography.bodySmall)
+            Text("Показатели рассчитаны по пробежкам выбранного месяца. Детальные графики по секундам и зоны добавим на следующем этапе после проверки структуры FIT/COROS.", color = Muted, style = MaterialTheme.typography.bodySmall)
+        } } }
+        item { Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Объём", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium); Text(String.format(Locale.getDefault(), "%.1f км", distance / 1000.0), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineSmall)
+            if (monthRuns.isEmpty()) Text("В этом месяце пока нет пробежек.", color = Muted) else monthRuns.sortedBy { it.startTime }.forEach { w -> Text(DateTimeFormatter.ofPattern("dd.MM", Locale("ru")).withZone(zone).format(Instant.ofEpochMilli(w.startTime)) + " · " + String.format(Locale.getDefault(), "%.2f км", (w.distanceMeters ?: 0.0)/1000.0), color = Muted, style = MaterialTheme.typography.bodySmall) }
+        } } }
+    }
+}
 @Composable
 private fun CyclingTrainingLoadSection(
     workouts: List<WorkoutEntity>,
