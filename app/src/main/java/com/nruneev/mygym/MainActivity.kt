@@ -3386,12 +3386,12 @@ private fun RunAnalyticsScreen(workouts: List<WorkoutEntity>, month: YearMonth, 
                         Text("В этом месяце пока нет пробежек с дистанцией.", color = Muted, style = MaterialTheme.typography.bodySmall)
                     } else {
                         val maxWeekly = (weeklyDistance.values.maxOrNull() ?: 1.0).coerceAtLeast(1.0)
-                        Row(Modifier.fillMaxWidth().height(150.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Bottom) {
+                        Row(Modifier.fillMaxWidth().height(132.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Bottom) {
                             weeklyDistance.entries.forEach { (week, km) ->
-                                Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
+                                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
                                     Text(String.format(Locale.getDefault(), "%.1f", km), color = Muted, style = MaterialTheme.typography.labelSmall)
                                     Spacer(Modifier.height(5.dp))
-                                    Box(Modifier.fillMaxWidth(0.62f).fillMaxHeight((km / maxWeekly).toFloat().coerceIn(0.04f, 1f)).background(AccentPurple, RoundedCornerShape(topStart = 7.dp, topEnd = 7.dp)))
+                                    Box(Modifier.fillMaxWidth(0.62f).height((78.0 * (km / maxWeekly)).dp).background(AccentPurple, RoundedCornerShape(topStart = 7.dp, topEnd = 7.dp)))
                                     Spacer(Modifier.height(6.dp))
                                     Text("Нед. ${week + 1}", color = Muted, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                                 }
