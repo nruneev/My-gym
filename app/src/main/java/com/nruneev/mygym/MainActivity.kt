@@ -232,6 +232,7 @@ private fun MyGymApp() {
     val db = remember { AppDatabase.get(context) }
     val dao = remember { db.workoutDao() }
     val workouts by dao.observeWorkouts().collectAsState(initial = emptyList())
+    val allWorkoutSamples by dao.observeAllSamples().collectAsState(initial = emptyList())
     val exercises by dao.observeExercises().collectAsState(initial = emptyList())
     val metrics by dao.observeMetrics().collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
@@ -244,6 +245,7 @@ private fun MyGymApp() {
     var analyticsPage by remember { mutableIntStateOf(0) }
     var progressMonth by remember { mutableStateOf(YearMonth.now()) }
     var loadMonth by remember { mutableStateOf(YearMonth.now()) }
+    var bikeMonth by remember { mutableStateOf(YearMonth.now()) }
     var selectedWorkout by remember { mutableStateOf<String?>(null) }
     var showWorkoutDeleteConfirm by remember { mutableStateOf(false) }
     var showAddWorkout by remember { mutableStateOf(false) }
@@ -520,7 +522,7 @@ private fun MyGymApp() {
                                     .background(Panel, RoundedCornerShape(24.dp)).padding(4.dp),
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                listOf("Статистика", "Прогресс", "Нагрузка").forEachIndexed { index, label ->
+                                listOf("Статистика", "Прогресс", "Нагрузка", "Велосипед").forEachIndexed { index, label ->
                                     Box(
                                         Modifier.weight(1f).background(
                                             if (analyticsPage == index) AccentPurple.copy(alpha = 0.22f) else Color.Transparent,
@@ -533,7 +535,8 @@ private fun MyGymApp() {
                             when (analyticsPage) {
                                 0 -> StatisticsScreen(workouts, dao, selectedMonth, darkTheme, { selectedMonth = selectedMonth.minusMonths(1) }, { selectedMonth = selectedMonth.plusMonths(1) })
                                 1 -> MonthlyProgressScreen(workouts, progressMonth, { progressMonth = progressMonth.minusMonths(1) }, { progressMonth = progressMonth.plusMonths(1) })
-                                else -> TrainingLoadScreen(workouts, loadMonth, { loadMonth = loadMonth.minusMonths(1) }, { loadMonth = loadMonth.plusMonths(1) })
+                                2 -> TrainingLoadScreen(workouts, loadMonth, { loadMonth = loadMonth.minusMonths(1) }, { loadMonth = loadMonth.plusMonths(1) })
+                                else -> BikeAnalyticsScreen(workouts, allWorkoutSamples, metrics, bikeMonth, { bikeMonth = bikeMonth.minusMonths(1) }, { bikeMonth = bikeMonth.plusMonths(1) }, { value, at -> scope.launch { dao.upsertMetric(ProfileMetricEntity(metricKey = "FTP", value = value, unit = "Вт", effectiveAt = at, source = "MANUAL", sourceKey = "bike-analytics-" + at + "-" + UUID.randomUUID().toString())); message = "FTP " + value.toInt() + " Вт сохранён в профиле" } })
                             }
                         }
                     }
@@ -2816,4 +2819,177 @@ private fun exportStatisticsImage(context: Context, workouts: List<WorkoutEntity
     } catch (error: Exception) {
         android.widget.Toast.makeText(context, "Не удалось экспортировать статистику: " + (error.message ?: "ошибка"), android.widget.Toast.LENGTH_LONG).show()
     }
+}
+
+
+private data class BikePowerBest(val watts: Double, val startTime: Long, val workoutId: String)
+
+private fun bikePowerBests(workouts: List<WorkoutEntity>, samples: List<WorkoutSampleEntity>): Map<Int, BikePowerBest> {
+    val ids = workouts.filter { it.sport == "Велосипед" }.map { it.id }.toSet()
+    val best = mutableMapOf<Int, BikePowerBest>()
+    val durations = listOf(60, 300, 600, 1200, 3600)
+    samples.asSequence().filter { it.workoutId in ids && it.power != null && it.power >= 0 }
+        .groupBy { it.workoutId }.forEach { (id, rows) ->
+            val seconds = rows.groupBy { it.timestamp / 1000L }.mapValues { e -> e.value.mapNotNull { it.power }.average() }.toSortedMap()
+            var segment = mutableListOf<Pair<Long, Double>>()
+            fun evaluate() {
+                durations.forEach { duration ->
+                    if (segment.size < duration) return@forEach
+                    var sum = 0.0
+                    segment.forEachIndexed { index, point ->
+                        sum += point.second
+                        if (index >= duration) sum -= segment[index - duration].second
+                        if (index >= duration - 1) {
+                            val avg = sum / duration
+                            val start = segment[index - duration + 1].first * 1000L
+                            val previous = best[duration]
+                            if (previous == null || avg > previous.watts) best[duration] = BikePowerBest(avg, start, id)
+                        }
+                    }
+                }
+            }
+            seconds.forEach { (second, watts) ->
+                if (segment.isNotEmpty() && second - segment.last().first != 1L) { evaluate(); segment = mutableListOf() }
+                segment += second to watts
+            }
+            evaluate()
+        }
+    return best
+}
+
+private data class BikeZoneData(val seconds: LongArray, val total: Long)
+
+private fun bikeZones(workouts: List<WorkoutEntity>, samples: List<WorkoutSampleEntity>, ftp: Double): BikeZoneData {
+    val ids = workouts.filter { it.sport == "Велосипед" }.map { it.id }.toSet()
+    val totals = LongArray(7)
+    samples.asSequence().filter { it.workoutId in ids && it.power != null && it.power >= 0 }
+        .groupBy { it.workoutId }.values.forEach { rows ->
+            val seconds = rows.groupBy { it.timestamp / 1000L }.mapValues { e -> e.value.mapNotNull { it.power }.average() }.toSortedMap().entries.toList()
+            for (i in 0 until seconds.lastIndex) {
+                val dt = seconds[i + 1].key - seconds[i].key
+                if (dt !in 1L..2L) continue
+                val pct = seconds[i].value / ftp * 100.0
+                val zone = when { pct <= 55 -> 0; pct <= 75 -> 1; pct <= 90 -> 2; pct <= 105 -> 3; pct <= 120 -> 4; pct <= 150 -> 5; else -> 6 }
+                totals[zone] += dt
+            }
+        }
+    return BikeZoneData(totals, totals.sum())
+}
+
+@Composable
+private fun BikeAnalyticsScreen(
+    workouts: List<WorkoutEntity>,
+    samples: List<WorkoutSampleEntity>,
+    metrics: List<ProfileMetricEntity>,
+    month: YearMonth,
+    previous: () -> Unit,
+    next: () -> Unit,
+    onSaveFtp: (Double, Long) -> Unit
+) {
+    val zone = ZoneId.systemDefault()
+    val monthWorkouts = workouts.filter { it.sport == "Велосипед" && YearMonth.from(Instant.ofEpochMilli(it.startTime).atZone(zone)) == month }
+    val monthIds = monthWorkouts.map { it.id }.toSet()
+    val monthSamples = samples.filter { it.workoutId in monthIds }
+    val bests = remember(workouts, samples) { bikePowerBests(workouts, samples) }
+    val ftpHistory = metrics.filter { it.metricKey == "FTP" }.sortedBy { it.effectiveAt }
+    val savedFtp = ftpHistory.lastOrNull()
+    val estimate = bests[1200]?.watts?.times(0.95)
+    val ftp = savedFtp?.value ?: estimate
+    val monthTitle = month.format(DateTimeFormatter.ofPattern("LLLL yyyy", Locale("ru"))).replaceFirstChar { it.uppercase(Locale("ru")) }
+    val zoneData = ftp?.takeIf { it > 0 }?.let { bikeZones(monthWorkouts, monthSamples, it) }
+    val names = listOf("Z1", "Z2", "Z3", "Z4", "Z5", "Z6", "Z7")
+    val ranges = listOf("≤55%", "56–75%", "76–90%", "91–105%", "106–120%", "121–150%", ">150%")
+    val colors = listOf(AccentBlue, Green, AccentYellow, AccentRed, AccentPurple, Color(0xFFCE8C55), Color(0xFFB85D75))
+    var confirmFtp by remember { mutableStateOf(false) }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = previous) { Icon(Icons.Default.ArrowBack, "Предыдущий месяц") }
+                        Text(monthTitle, Modifier.weight(1f), textAlign = TextAlign.Center, fontWeight = FontWeight.Bold)
+                        IconButton(onClick = next, enabled = month < YearMonth.now()) { Icon(Icons.Default.ArrowForward, "Следующий месяц") }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Card(Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = Bg)) {
+                            Column(Modifier.padding(12.dp)) {
+                                Text(if (savedFtp == null) "Оценка FTP" else "FTP", color = Muted, style = MaterialTheme.typography.labelSmall)
+                                Text(ftp?.let { it.toInt().toString() + " Вт" } ?: "—", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineSmall)
+                                Text(if (savedFtp == null) "По 20-минутному отрезку" else "Подтверждён", color = Muted, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                        Card(Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = Bg)) {
+                            Column(Modifier.padding(12.dp)) {
+                                Text("Тренировки", color = Muted, style = MaterialTheme.typography.labelSmall)
+                                Text(monthWorkouts.size.toString(), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineSmall)
+                                Text("За месяц", color = Muted, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                    if (savedFtp == null && estimate != null) {
+                        Text("Это оценка по лучшему непрерывному 20-минутному отрезку, а не подтверждённый тест.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                        Button(onClick = { confirmFtp = true }, modifier = Modifier.fillMaxWidth()) { Text("Подтвердить FTP " + estimate.toInt() + " Вт") }
+                    }
+                }
+            }
+        }
+        item {
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("История FTP", fontWeight = FontWeight.Bold)
+                    val history = ftpHistory.takeLast(8)
+                    if (history.isEmpty()) Text("Подтверждённых значений пока нет. Сохрани расчёт, чтобы начать историю.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    else SimpleLineChart(history.map { it.value.toFloat() }, history.map { DateTimeFormatter.ofPattern("LLL yy", Locale("ru")).withZone(zone).format(Instant.ofEpochMilli(it.effectiveAt)) }, Modifier.fillMaxWidth().height(150.dp))
+                }
+            }
+        }
+        item {
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Кривая мощности", fontWeight = FontWeight.Bold)
+                    Text("Лучшие непрерывные отрезки за всю историю", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    listOf(60 to "1 мин", 300 to "5 мин", 600 to "10 мин", 1200 to "20 мин", 3600 to "60 мин").forEach { pair ->
+                        val best = bests[pair.first]
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(pair.second, Modifier.width(64.dp), color = Muted, style = MaterialTheme.typography.bodySmall)
+                            Text(best?.let { it.watts.toInt().toString() + " Вт" } ?: "—", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                            if (best != null) Text(DateTimeFormatter.ofPattern("dd.MM.yy", Locale("ru")).withZone(zone).format(Instant.ofEpochMilli(best.startTime)), color = Muted, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Время в зонах мощности", fontWeight = FontWeight.Bold)
+                    if (ftp == null) Text("Сначала сохрани FTP, чтобы рассчитать зоны.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    else if (zoneData == null || zoneData.total == 0L) Text("За выбранный месяц нет подходящих записей мощности.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    else {
+                        Text("Модель Coggan · FTP " + ftp.toInt() + " Вт · " + zoneData.total / 60 + " мин", color = Muted, style = MaterialTheme.typography.bodySmall)
+                        Row(Modifier.fillMaxWidth().height(12.dp).background(Bg, RoundedCornerShape(8.dp))) {
+                            zoneData.seconds.forEachIndexed { i, value -> if (value > 0) Box(Modifier.weight(value.toFloat()).fillMaxHeight().background(colors[i])) }
+                        }
+                        zoneData.seconds.forEachIndexed { i, value ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(9.dp).background(colors[i], RoundedCornerShape(50)))
+                                Spacer(Modifier.width(8.dp))
+                                Text(names[i], Modifier.width(30.dp), fontWeight = FontWeight.SemiBold)
+                                Text(ranges[i], Modifier.weight(1f), color = Muted, style = MaterialTheme.typography.bodySmall)
+                                Text((value / 60).toString() + " мин", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                    Text("Нулевые значения мощности учитываются в Z1; пропуски между записями не интерполируются.", color = Muted, style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+    }
+    if (confirmFtp && estimate != null) AlertDialog(
+        onDismissRequest = { confirmFtp = false },
+        title = { Text("Подтвердить FTP") },
+        text = { Text("Сохранить " + estimate.toInt() + " Вт в профиль? Значение рассчитано как 95% лучшей непрерывной 20-минутной мощности и не будет сохранено без подтверждения.") },
+        confirmButton = { TextButton(onClick = { bests[1200]?.let { onSaveFtp(estimate, it.startTime) }; confirmFtp = false }) { Text("Сохранить") } },
+        dismissButton = { TextButton(onClick = { confirmFtp = false }) { Text("Отмена") } }
+    )
 }
