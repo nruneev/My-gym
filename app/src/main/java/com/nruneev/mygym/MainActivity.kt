@@ -461,7 +461,7 @@ private fun MyGymApp() {
                         )
                     }
                     if (tab == 0 && selectedWorkout == null) {
-                        if (analyticsPage != 2) IconButton(onClick = {
+                        if (analyticsPage == 0 || analyticsPage == 1) IconButton(onClick = {
                             if (analyticsPage == 0) exportStatisticsImage(context, workouts, selectedMonth)
                             else exportProgressImage(context, workouts, progressMonth, displayUnits)
                         }) {
