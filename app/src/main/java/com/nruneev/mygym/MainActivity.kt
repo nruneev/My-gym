@@ -748,7 +748,7 @@ private fun TrainingLoadScreen(workouts: List<WorkoutEntity>, month: YearMonth, 
             .sumOf { it.activeSeconds / 60.0 * (it.rpe ?: 0) }
     }
     val rpeBins = listOf(1..2, 3..4, 5..6, 7..8, 9..10)
-    val rpeCounts = rpeBins.map { bin -> rated.count { it.rpe in bin }.toDouble() }
+    val rpeCounts = rpeBins.map { bin -> rated.count { workout -> workout.rpe?.let { it in bin } == true }.toDouble() }
     val durationLabels = listOf("До 30 мин", "30–60 мин", "60–90 мин", "90–120 мин", "Более 120 мин")
     val durationCounts = listOf(
         sessions.count { it.activeSeconds < 1800 }.toDouble(),
