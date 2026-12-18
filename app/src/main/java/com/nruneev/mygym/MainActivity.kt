@@ -1694,7 +1694,7 @@ private fun MetricValueRow(key: String, history: List<ProfileMetricEntity>, unit
             } else if (canOpen && history.size > 1) {
                 MetricSparkline(history, Modifier.width(104.dp))
             } else if (canOpen) {
-                Icon(Icons.Default.ChevronRight, contentDescription = "Открыть историю показателя", tint = Muted)
+                Text("›", color = Muted, style = MaterialTheme.typography.titleLarge)
             }
         }
     }
