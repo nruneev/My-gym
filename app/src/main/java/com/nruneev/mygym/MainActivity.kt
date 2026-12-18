@@ -71,6 +71,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.nruneev.mygym.data.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.flow.first
@@ -3073,6 +3075,9 @@ private fun BikeAnalyticsScreen(
             }
         }
         item {
+            CyclingTrainingLoadSection(workouts, samples, metrics)
+        }
+        item {
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("История FTP", fontWeight = FontWeight.Bold)
@@ -3174,4 +3179,218 @@ private fun BikeAnalyticsScreen(
         dismissButton = { TextButton(onClick = { confirmFtp = false }) { Text("Отмена") } }
     )
 
+}
+
+
+@Composable
+private fun CyclingTrainingLoadSection(
+    workouts: List<WorkoutEntity>,
+    samples: List<WorkoutSampleEntity>,
+    metrics: List<ProfileMetricEntity>
+) {
+    val result by produceState(
+        initialValue = CyclingTrainingLoadResult.empty(),
+        key1 = workouts,
+        key2 = samples,
+        key3 = metrics
+    ) {
+        value = withContext(Dispatchers.Default) {
+            CyclingTrainingLoadCalculator.calculate(workouts, samples, metrics)
+        }
+    }
+    val latest = result.days.lastOrNull()
+    val numberFormat = remember { java.text.DecimalFormat("0.0", java.text.DecimalFormatSymbols(Locale.getDefault())) }
+    val historyFormatter = remember { DateTimeFormatter.ofPattern("dd.MM.yy", Locale("ru")) }
+
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Тренировочная нагрузка", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Text("Велосипед · вся история", color = Muted, style = MaterialTheme.typography.labelSmall)
+                }
+                Surface(color = AccentBlue.copy(alpha = 0.16f), shape = RoundedCornerShape(50)) {
+                    Text("Мощность", Modifier.padding(horizontal = 10.dp, vertical = 5.dp), color = AccentBlue, style = MaterialTheme.typography.labelSmall)
+                }
+            }
+
+            if (latest == null) {
+                Text(
+                    "Пока недостаточно данных для расчёта. Нужна велотренировка с непрерывными записями мощности и подтверждённый FTP, действовавший на дату этой тренировки.",
+                    color = Muted,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            } else {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CyclingLoadSummaryMetric(
+                        "Фитнес", numberFormat.format(latest.ctl), "CTL · 42 дня",
+                        AccentBlue, Modifier.weight(1f)
+                    )
+                    CyclingLoadSummaryMetric(
+                        "Усталость", numberFormat.format(latest.atl), "ATL · 7 дней",
+                        AccentYellow, Modifier.weight(1f)
+                    )
+                    CyclingLoadSummaryMetric(
+                        "Баланс", String.format(Locale.getDefault(), "%+.1f", latest.tsb), "TSB",
+                        Green, Modifier.weight(1f)
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Фитнес и усталость", fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        CyclingLoadLegend(AccentBlue, "Фитнес")
+                        CyclingLoadLegend(AccentYellow, "Усталость")
+                    }
+                    CyclingLoadChart(result.days, showTsb = false, modifier = Modifier.fillMaxWidth().height(150.dp))
+                    Text(
+                        "Фитнес (CTL) отражает долгосрочную тренировочную базу и меняется постепенно. Усталость (ATL) показывает влияние недавних нагрузок и реагирует на них быстрее. Регулярные тренировки обычно постепенно повышают обе линии.",
+                        color = Muted,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+
+                HorizontalDivider(color = Muted.copy(alpha = 0.18f))
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Баланс нагрузки", fontWeight = FontWeight.SemiBold)
+                    CyclingLoadLegend(Green, "Баланс · TSB")
+                    CyclingLoadChart(result.days, showTsb = true, modifier = Modifier.fillMaxWidth().height(130.dp))
+                    Text(
+                        "Баланс показывает разницу между долгосрочной подготовкой и недавней усталостью. Положительное значение означает, что усталость относительно невелика; отрицательное — что недавняя нагрузка выше привычной. Это ориентир для анализа, а не самостоятельная команда тренироваться или отдыхать.",
+                        color = Muted,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+
+                val incompleteDays = result.days.count { !it.isComplete }
+                if (incompleteDays > 0) {
+                    Text(
+                        "Есть дни с неполными данными (\${incompleteDays}). Тренировки без мощности или актуального FTP отмечены отдельно и не считаются днями отдыха.",
+                        color = AccentYellow,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+
+                HorizontalDivider(color = Muted.copy(alpha = 0.18f))
+                Text("Последние тренировки", fontWeight = FontWeight.SemiBold)
+                val recentWorkouts = result.workouts.takeLast(8).asReversed()
+                recentWorkouts.forEachIndexed { index, ride ->
+                    val date = Instant.ofEpochMilli(ride.startTime).atZone(ZoneId.systemDefault()).format(historyFormatter)
+                    val details = when (ride.status) {
+                        CyclingLoadStatus.SCORED -> "NP \${ride.normalizedPower?.let { it.toInt().toString() } ?: "—"} Вт · IF \${ride.intensityFactor?.let { String.format(Locale.getDefault(), "%.2f", it) } ?: "—"}"
+                        CyclingLoadStatus.MISSING_FTP -> "Нет подтверждённого FTP на дату тренировки"
+                        CyclingLoadStatus.MISSING_POWER -> "Нет записей мощности"
+                        CyclingLoadStatus.INSUFFICIENT_POWER_DATA -> "Недостаточно непрерывных данных мощности"
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(date, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium)
+                            Text(details, color = Muted, style = MaterialTheme.typography.labelSmall)
+                        }
+                        if (ride.status == CyclingLoadStatus.SCORED) {
+                            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("\${ride.tss?.let { it.toInt().toString() } ?: "—"} TSS", fontWeight = FontWeight.SemiBold)
+                                Text("FTP \${ride.ftp?.toInt() ?: "—"} Вт", color = Muted, style = MaterialTheme.typography.labelSmall)
+                            }
+                        } else {
+                            Text("—", color = Muted, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    if (index < recentWorkouts.lastIndex) HorizontalDivider(color = Muted.copy(alpha = 0.10f))
+                }
+                Text(
+                    "NP — нормализованная мощность; IF — интенсивность относительно FTP; TSS — оценка нагрузки тренировки. Дни без тренировок постепенно снижают CTL и ATL. Если в дне есть тренировка с неполными данными, состояние нагрузки не пересчитывается как будто это был отдых.",
+                    color = Muted,
+                    style = MaterialTheme.typography.labelSmall
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CyclingLoadSummaryMetric(
+    title: String,
+    value: String,
+    detail: String,
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    Card(modifier, colors = CardDefaults.cardColors(containerColor = tint.copy(alpha = 0.14f))) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 11.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(title, color = tint, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            Text(value, color = Ink, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineSmall, maxLines = 1)
+            Text(detail, color = Muted, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun CyclingLoadLegend(color: Color, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.size(9.dp).background(color, RoundedCornerShape(50)))
+        Text(label, color = Muted, style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+@Composable
+private fun CyclingLoadChart(
+    points: List<DailyCyclingLoad>,
+    showTsb: Boolean,
+    modifier: Modifier = Modifier
+) {
+    if (points.isEmpty()) {
+        Box(modifier, contentAlignment = Alignment.Center) {
+            Text("Нет данных", color = Muted, style = MaterialTheme.typography.bodySmall)
+        }
+        return
+    }
+    val first = points.first().date.format(DateTimeFormatter.ofPattern("dd.MM.yy", Locale("ru")))
+    val middle = points[points.size / 2].date.format(DateTimeFormatter.ofPattern("dd.MM.yy", Locale("ru")))
+    val last = points.last().date.format(DateTimeFormatter.ofPattern("dd.MM.yy", Locale("ru")))
+    Canvas(modifier) {
+        val left = 5.dp.toPx()
+        val right = size.width - 5.dp.toPx()
+        val top = 8.dp.toPx()
+        val bottom = size.height - 8.dp.toPx()
+        val valuesA = points.map { if (showTsb) it.tsb else it.ctl }
+        val valuesB = if (showTsb) emptyList() else points.map { it.atl }
+        val rawMin = if (showTsb) minOf(0.0, valuesA.minOrNull() ?: 0.0) else 0.0
+        val rawMax = if (showTsb) maxOf(0.0, valuesA.maxOrNull() ?: 0.0) else maxOf((valuesA + valuesB).maxOrNull() ?: 1.0, 1.0)
+        val range = (rawMax - rawMin).coerceAtLeast(1.0)
+        fun x(index: Int): Float = if (points.size == 1) (left + right) / 2f else left + (right - left) * index / (points.size - 1).toFloat()
+        fun y(value: Double): Float = bottom - ((value - rawMin) / range).toFloat() * (bottom - top)
+
+        for (line in 0..4) {
+            val yy = top + (bottom - top) * line / 4f
+            drawLine(Muted.copy(alpha = 0.16f), Offset(left, yy), Offset(right, yy), 1.dp.toPx())
+        }
+        if (showTsb && rawMin < 0.0 && rawMax > 0.0) {
+            val zeroY = y(0.0)
+            drawLine(Muted.copy(alpha = 0.7f), Offset(left, zeroY), Offset(right, zeroY), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx())))
+        }
+        fun drawSeries(values: List<Double>, color: Color) {
+            if (values.size == 1) {
+                drawCircle(color, radius = 3.dp.toPx(), center = Offset(x(0), y(values[0])))
+            } else {
+                for (i in 1 until values.size) {
+                    drawLine(
+                        color,
+                        Offset(x(i - 1), y(values[i - 1])),
+                        Offset(x(i), y(values[i])),
+                        strokeWidth = 2.5.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
+        }
+        drawSeries(valuesA, if (showTsb) Green else AccentBlue)
+        if (!showTsb) drawSeries(valuesB, AccentYellow)
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(first, color = Muted, style = MaterialTheme.typography.labelSmall)
+        Text(middle, color = Muted, style = MaterialTheme.typography.labelSmall)
+        Text(last, color = Muted, style = MaterialTheme.typography.labelSmall)
+    }
 }
