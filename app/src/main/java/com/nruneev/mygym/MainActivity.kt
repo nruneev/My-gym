@@ -2988,7 +2988,7 @@ private data class BikeZoneData(val seconds: LongArray, val total: Long)
 private fun bikeZones(workouts: List<WorkoutEntity>, samples: List<WorkoutSampleEntity>, ftp: Double): BikeZoneData {
     val ids = workouts.filter { it.sport == "Велосипед" }.map { it.id }.toSet()
     val totals = LongArray(7)
-    samples.asSequence().filter { it.workoutId in ids && it.power != null && it.power >= 0 }
+    samples.asSequence().filter { it.workoutId in ids && it.power != null && it.power > 0 }
         .groupBy { it.workoutId }.values.forEach { rows ->
             val seconds = rows.groupBy { it.timestamp / 1000L }.mapValues { e -> e.value.mapNotNull { it.power }.average() }.toSortedMap().entries.toList()
             for (i in 0 until seconds.lastIndex) {
@@ -3161,7 +3161,7 @@ private fun BikeAnalyticsScreen(
                             if (i < 6) HorizontalDivider(color = Muted.copy(alpha = 0.12f))
                         }
                     }
-                    Text("Нулевые значения мощности учитываются в Z1; пропуски между записями не интерполируются.", color = Muted, style = MaterialTheme.typography.labelSmall)
+                    Text("Учитываются только положительные значения мощности; пропуски между записями не интерполируются.", color = Muted, style = MaterialTheme.typography.labelSmall)
                 }
             }
         }
