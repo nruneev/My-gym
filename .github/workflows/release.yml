@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - "release/rigeqy-1.0.3"
+      - "feature/cycling-training-load"
     tags:
       - "v*"
 permissions:
@@ -34,7 +35,7 @@ jobs:
           RIGEQY_KEY_ALIAS: ${{ secrets.RIGEQY_KEY_ALIAS }}
           RIGEQY_KEY_PASSWORD: ${{ secrets.RIGEQY_KEY_PASSWORD }}
         run: |
-          gradle assembleRelease
+          gradle testDebugUnitTest assembleRelease
           cp app/build/outputs/apk/release/app-release.apk Rigeqy.apk
       - name: Upload signed APK artifact
         uses: actions/upload-artifact@v4
