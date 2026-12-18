@@ -2480,7 +2480,14 @@ private fun MetricLineChart(
 
 
 @Composable
-private fun SimpleLineChart(values: List<Float>, labels: List<String>, modifier: Modifier = Modifier, stepLine: Boolean = false) {
+private fun SimpleLineChart(
+    values: List<Float>,
+    labels: List<String>,
+    modifier: Modifier = Modifier,
+    stepLine: Boolean = false,
+    timestamps: List<Long>? = null,
+    forecastFromIndex: Int? = null
+) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Canvas(Modifier.weight(1f).fillMaxWidth()) {
             if (values.size < 2) return@Canvas
@@ -2502,19 +2509,31 @@ private fun SimpleLineChart(values: List<Float>, labels: List<String>, modifier:
                 drawLine(Muted.copy(alpha = 0.22f), androidx.compose.ui.geometry.Offset(left, y), androidx.compose.ui.geometry.Offset(size.width-right, y), 1.dp.toPx())
                 native.drawText(String.format(Locale.getDefault(), "%.0f", maxValue * step / 3f), left-6.dp.toPx(), y+3.dp.toPx(), paint)
             }
+            val xValues = timestamps?.takeIf { it.size == values.size }?.map { it.toDouble() }
+                ?: values.indices.map { it.toDouble() }
+            val minX = xValues.first()
+            val maxX = xValues.last().takeIf { it > minX } ?: (minX + 1.0)
             val points = values.mapIndexed { index, value ->
-                androidx.compose.ui.geometry.Offset(left + plotWidth * index / (values.size - 1), top + plotHeight - (value / maxValue) * plotHeight)
+                androidx.compose.ui.geometry.Offset(
+                    left + plotWidth * ((xValues[index] - minX) / (maxX - minX)).toFloat(),
+                    top + plotHeight - (value / maxValue) * plotHeight
+                )
             }
             for (i in 0 until points.lastIndex) {
-                if (stepLine) {
+                val isForecast = forecastFromIndex != null && i >= forecastFromIndex
+                val lineColor = if (isForecast) AccentYellow else Green
+                val dash = if (isForecast) androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 5.dp.toPx())) else null
+                if (stepLine && !isForecast) {
                     val corner = androidx.compose.ui.geometry.Offset(points[i + 1].x, points[i].y)
-                    drawLine(Green, points[i], corner, strokeWidth = 2.5.dp.toPx(), cap = StrokeCap.Butt)
-                    drawLine(Green, corner, points[i + 1], strokeWidth = 2.5.dp.toPx(), cap = StrokeCap.Butt)
+                    drawLine(lineColor, points[i], corner, strokeWidth = 2.5.dp.toPx(), cap = StrokeCap.Butt)
+                    drawLine(lineColor, corner, points[i + 1], strokeWidth = 2.5.dp.toPx(), cap = StrokeCap.Butt)
                 } else {
-                    drawLine(Green, points[i], points[i + 1], strokeWidth = 2.5.dp.toPx(), cap = StrokeCap.Round)
+                    drawLine(lineColor, points[i], points[i + 1], strokeWidth = 2.5.dp.toPx(), cap = StrokeCap.Round, pathEffect = dash)
                 }
             }
-            points.forEach { drawCircle(Green, 3.5.dp.toPx(), it) }
+            points.forEachIndexed { index, point ->
+                drawCircle(if (forecastFromIndex != null && index > forecastFromIndex) AccentYellow else Green, 3.5.dp.toPx(), point)
+            }
         }
         Row(Modifier.fillMaxWidth().padding(start = 34.dp, end = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             labels.forEach { Text(it, color = Muted, style = MaterialTheme.typography.labelSmall, maxLines = 1) }
@@ -3023,8 +3042,23 @@ private fun BikeAnalyticsScreen(
     val bests = remember(monthWorkouts, monthSamples) { bikePowerBests(monthWorkouts, monthSamples) }
     val monthStart = month.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
     val nextMonthStart = month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+    val historyStart = month.minusMonths(2).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+    val forecastEnd = month.plusMonths(2).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1L
     val ftpHistory = metrics.filter { it.metricKey == "FTP" }.sortedBy { it.effectiveAt }
     val monthFtpHistory = ftpHistory.filter { it.effectiveAt >= monthStart && it.effectiveAt < nextMonthStart }
+    val ftpWindowHistory = ftpHistory.filter { it.effectiveAt >= historyStart && it.effectiveAt < nextMonthStart }
+    val ftpAnchor = ftpHistory.lastOrNull { it.effectiveAt < historyStart }
+    val ftpChartHistory = (listOfNotNull(ftpAnchor) + ftpWindowHistory).distinctBy { it.effectiveAt }.sortedBy { it.effectiveAt }
+    val forecastPoints = ftpWindowHistory
+    val forecast = if (forecastPoints.size >= 2) {
+        val meanX = forecastPoints.map { it.effectiveAt.toDouble() }.average()
+        val meanY = forecastPoints.map { it.value }.average()
+        val denominator = forecastPoints.sumOf { (it.effectiveAt.toDouble() - meanX) * (it.effectiveAt.toDouble() - meanX) }
+        val slope = if (denominator == 0.0) 0.0 else forecastPoints.sumOf { (it.effectiveAt.toDouble() - meanX) * (it.value - meanY) } / denominator
+        (meanY + slope * (forecastEnd - meanX)).coerceAtLeast(0.0)
+    } else {
+        forecastPoints.lastOrNull()?.value ?: ftpAnchor?.value
+    }
     val savedFtp = ftpHistory.lastOrNull { it.effectiveAt < nextMonthStart }
     val restingHr = metrics.filter { it.metricKey == "Пульс в покое" }.maxByOrNull { it.effectiveAt }?.value
     val maxHr = metrics.filter { it.metricKey == "Максимальный пульс" }.maxByOrNull { it.effectiveAt }?.value
@@ -3084,24 +3118,40 @@ private fun BikeAnalyticsScreen(
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("История FTP", fontWeight = FontWeight.Bold)
-                    Text("Изменения за выбранный месяц", color = Muted, style = MaterialTheme.typography.labelSmall)
-                    if (monthFtpHistory.isEmpty()) {
-                        Text("В этом месяце FTP не менялся. Значение на конец месяца показано выше.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    Text("2 предыдущих месяца · выбранный месяц · прогноз на месяц вперёд", color = Muted, style = MaterialTheme.typography.labelSmall)
+                    if (ftpChartHistory.isEmpty() || forecast == null) {
+                        Text("Недостаточно данных для построения истории FTP и прогноза.", color = Muted, style = MaterialTheme.typography.bodySmall)
                     } else {
-                        val historyPoints = monthFtpHistory
+                        val chartValues = ftpChartHistory.map { it.value.toFloat() } + forecast.toFloat()
+                        val chartTimes = ftpChartHistory.map { it.effectiveAt } + forecastEnd
+                        val chartLabels = ftpChartHistory.map { DateTimeFormatter.ofPattern("dd.MM", Locale("ru")).withZone(zone).format(Instant.ofEpochMilli(it.effectiveAt)) } +
+                            DateTimeFormatter.ofPattern("dd.MM", Locale("ru")).withZone(zone).format(Instant.ofEpochMilli(forecastEnd))
                         SimpleLineChart(
-                            historyPoints.map { it.value.toFloat() },
-                            historyPoints.map { DateTimeFormatter.ofPattern("dd.MM", Locale("ru")).withZone(zone).format(Instant.ofEpochMilli(it.effectiveAt)) },
-                            Modifier.fillMaxWidth().height(150.dp),
-                            stepLine = true
+                            values = chartValues,
+                            labels = chartLabels,
+                            modifier = Modifier.fillMaxWidth().height(150.dp),
+                            stepLine = true,
+                            timestamps = chartTimes,
+                            forecastFromIndex = chartValues.size - 2
                         )
-                        historyPoints.takeLast(6).asReversed().forEach { point ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Box(Modifier.width(18.dp).height(3.dp).background(Green))
+                                Text("Подтверждённый FTP", color = Muted, style = MaterialTheme.typography.labelSmall)
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Box(Modifier.width(18.dp).height(3.dp).background(AccentYellow))
+                                Text("Прогноз", color = Muted, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                        ftpWindowHistory.takeLast(6).asReversed().forEach { point ->
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Text(DateTimeFormatter.ofPattern("dd.MM.yy", Locale("ru")).withZone(zone).format(Instant.ofEpochMilli(point.effectiveAt)), Modifier.weight(1f), color = Muted, style = MaterialTheme.typography.bodySmall)
                                 Text("Подтверждён", Modifier.weight(1f), color = Muted, style = MaterialTheme.typography.bodySmall)
                                 Text("${point.value.toInt()} Вт", fontWeight = FontWeight.SemiBold)
                             }
                         }
+                        Text("Прогноз: ${forecast.toInt()} Вт · линейный тренд по подтверждениям за видимый период.", color = Muted, style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
