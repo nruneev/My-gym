@@ -768,13 +768,16 @@ private fun calculateOverallTrainingLoad(
     zoneId: ZoneId = ZoneId.systemDefault(),
     today: java.time.LocalDate = java.time.LocalDate.now(zoneId)
 ): List<DailyCyclingLoad> {
-    val sessions = workouts.filter { it.activeSeconds > 0L }
+    val sessions = workouts.mapNotNull { workout ->
+        val duration = workout.activeSeconds.takeIf { it > 0L } ?: workout.durationSeconds
+        if (duration > 0L) workout to duration else null
+    }
     val byDate = sessions.groupBy {
-        Instant.ofEpochMilli(it.startTime).atZone(zoneId).toLocalDate()
+        Instant.ofEpochMilli(it.first.startTime).atZone(zoneId).toLocalDate()
     }
     val firstScoredDate = sessions
-        .filter { it.rpe != null }
-        .minOfOrNull { Instant.ofEpochMilli(it.startTime).atZone(zoneId).toLocalDate() }
+        .filter { it.first.rpe != null }
+        .minOfOrNull { Instant.ofEpochMilli(it.first.startTime).atZone(zoneId).toLocalDate() }
         ?: return emptyList()
     val lastDate = maxOf(today, byDate.keys.maxOrNull() ?: today)
     val result = ArrayList<DailyCyclingLoad>()
@@ -783,10 +786,10 @@ private fun calculateOverallTrainingLoad(
     var date = firstScoredDate
     while (!date.isAfter(lastDate)) {
         val daySessions = byDate[date].orEmpty()
-        val scored = daySessions.filter { it.rpe != null }
-        val complete = daySessions.all { it.rpe != null }
+        val scored = daySessions.filter { it.first.rpe != null }
+        val complete = daySessions.all { it.first.rpe != null }
         val dailyLoad = if (complete) {
-            scored.sumOf { it.activeSeconds / 60.0 * (it.rpe ?: 0) }
+            scored.sumOf { (workout, duration) -> duration / 60.0 * (workout.rpe ?: 0) }
         } else 0.0
         val tsbAtStart = ctl - atl
         if (complete) {
