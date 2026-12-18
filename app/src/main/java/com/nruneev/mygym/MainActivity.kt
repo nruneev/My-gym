@@ -3190,9 +3190,9 @@ private fun CyclingTrainingLoadSection(
 ) {
     val result by produceState(
         initialValue = CyclingTrainingLoadResult.empty(),
-        key1 = workouts,
-        key2 = samples,
-        key3 = metrics
+        key1 = System.identityHashCode(workouts),
+        key2 = System.identityHashCode(samples),
+        key3 = System.identityHashCode(metrics)
     ) {
         value = withContext(Dispatchers.Default) {
             CyclingTrainingLoadCalculator.calculate(workouts, samples, metrics)
