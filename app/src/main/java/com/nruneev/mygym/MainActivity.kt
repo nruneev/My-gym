@@ -542,17 +542,18 @@ private fun MyGymApp() {
                         Column(Modifier.fillMaxSize()) {
                             Row(
                                 Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp)
-                                    .background(Panel, RoundedCornerShape(24.dp)).padding(4.dp),
+                                    .background(Panel, RoundedCornerShape(24.dp))
+                                    .horizontalScroll(rememberScrollState()).padding(4.dp),
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 listOf("Статистика", "Прогресс", "Нагрузка", "Велосипед", "Бег").forEachIndexed { index, label ->
                                     Box(
-                                        Modifier.weight(1f).background(
+                                        Modifier.widthIn(min = 104.dp).background(
                                             if (analyticsPage == index) AccentPurple.copy(alpha = 0.22f) else Color.Transparent,
                                             RoundedCornerShape(20.dp)
-                                        ).clickable { analyticsPage = index }.padding(vertical = 10.dp),
+                                        ).clickable { analyticsPage = index }.padding(horizontal = 14.dp, vertical = 10.dp),
                                         contentAlignment = Alignment.Center
-                                    ) { Text(label, fontWeight = FontWeight.SemiBold) }
+                                    ) { Text(label, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false) }
                                 }
                             }
                             when (analyticsPage) {
@@ -3374,10 +3375,33 @@ private fun RunAnalyticsScreen(workouts: List<WorkoutEntity>, month: YearMonth, 
             Text(hr?.let { "Средний пульс: " + it.toInt() + " уд/мин" } ?: "Нет данных о пульсе", color = Muted, style = MaterialTheme.typography.bodySmall)
             Text("Показатели рассчитаны по пробежкам выбранного месяца. Детальные графики по секундам и зоны добавим на следующем этапе после проверки структуры FIT/COROS.", color = Muted, style = MaterialTheme.typography.bodySmall)
         } } }
-        item { Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Объём", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium); Text(String.format(Locale.getDefault(), "%.1f км", distance / 1000.0), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineSmall)
-            if (monthRuns.isEmpty()) Text("В этом месяце пока нет пробежек.", color = Muted) else monthRuns.sortedBy { it.startTime }.forEach { w -> Text(DateTimeFormatter.ofPattern("dd.MM", Locale("ru")).withZone(zone).format(Instant.ofEpochMilli(w.startTime)) + " · " + String.format(Locale.getDefault(), "%.2f км", (w.distanceMeters ?: 0.0)/1000.0), color = Muted, style = MaterialTheme.typography.bodySmall) }
-        } } }
+        item {
+            val weeklyDistance = monthRuns.groupBy { (Instant.ofEpochMilli(it.startTime).atZone(zone).dayOfMonth - 1) / 7 }
+                .toSortedMap().mapValues { (_, rows) -> rows.sumOf { it.distanceMeters ?: 0.0 } / 1000.0 }
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Объём по неделям", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Text(String.format(Locale.getDefault(), "%.1f км", distance / 1000.0), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineSmall)
+                    if (weeklyDistance.isEmpty()) {
+                        Text("В этом месяце пока нет пробежек с дистанцией.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        val maxWeekly = (weeklyDistance.values.maxOrNull() ?: 1.0).coerceAtLeast(1.0)
+                        Row(Modifier.fillMaxWidth().height(150.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Bottom) {
+                            weeklyDistance.entries.forEach { (week, km) ->
+                                Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
+                                    Text(String.format(Locale.getDefault(), "%.1f", km), color = Muted, style = MaterialTheme.typography.labelSmall)
+                                    Spacer(Modifier.height(5.dp))
+                                    Box(Modifier.fillMaxWidth(0.62f).fillMaxHeight((km / maxWeekly).toFloat().coerceIn(0.04f, 1f)).background(AccentPurple, RoundedCornerShape(topStart = 7.dp, topEnd = 7.dp)))
+                                    Spacer(Modifier.height(6.dp))
+                                    Text("Нед. ${week + 1}", color = Muted, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                }
+                            }
+                        }
+                        Text("Столбцы показывают суммарную дистанцию каждой недели выбранного месяца.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
     }
 }
 @Composable
