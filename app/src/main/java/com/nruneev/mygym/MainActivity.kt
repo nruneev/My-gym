@@ -2992,20 +2992,13 @@ private fun BikeAnalyticsScreen(
     val monthSamples = samples.filter { it.workoutId in monthIds }
     val bests = remember(workouts, samples) { bikePowerBests(workouts, samples) }
     val ftpHistory = metrics.filter { it.metricKey == "FTP" }.sortedBy { it.effectiveAt }
-    val restingHr = metrics.filter { it.metricKey == "Пульс в покое" }.maxByOrNull { it.effectiveAt }?.value
-    val maxHr = metrics.filter { it.metricKey == "Максимальный пульс" }.maxByOrNull { it.effectiveAt }?.value
-    val workoutEstimates = remember(workouts, samples, restingHr, maxHr) {
-        workoutFtpEstimates(workouts, samples, restingHr, maxHr)
-    }
     val savedFtp = ftpHistory.lastOrNull()
-    val estimate = bests[1200]?.watts?.times(0.95)
-    val ftp = savedFtp?.value ?: estimate
+    val ftp = savedFtp?.value
     val monthTitle = month.format(DateTimeFormatter.ofPattern("LLLL yyyy", Locale("ru"))).replaceFirstChar { it.uppercase(Locale("ru")) }
     val zoneData = ftp?.takeIf { it > 0 }?.let { bikeZones(monthWorkouts, monthSamples, it) }
     val names = listOf("Z1", "Z2", "Z3", "Z4", "Z5", "Z6", "Z7")
     val ranges = listOf("≤55%", "56–75%", "76–90%", "91–105%", "106–120%", "121–150%", ">150%")
     val colors = listOf(AccentBlue, Green, AccentYellow, AccentRed, AccentPurple, Color(0xFFCE8C55), Color(0xFFB85D75))
-    var confirmFtp by remember { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
@@ -3018,9 +3011,9 @@ private fun BikeAnalyticsScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Card(Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = Bg)) {
                             Column(Modifier.padding(12.dp)) {
-                                Text(if (savedFtp == null) "Оценка FTP" else "FTP", color = Muted, style = MaterialTheme.typography.labelSmall)
+                                Text("Подтверждённый FTP", color = Muted, style = MaterialTheme.typography.labelSmall)
                                 Text(ftp?.let { it.toInt().toString() + " Вт" } ?: "—", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineSmall)
-                                Text(if (savedFtp == null) "По 20-минутному отрезку" else "Подтверждён", color = Muted, style = MaterialTheme.typography.labelSmall)
+                                Text(if (savedFtp == null) "Не задан", color = Muted, style = MaterialTheme.typography.labelSmall)
                             }
                         }
                         Card(Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = Bg)) {
@@ -3031,10 +3024,7 @@ private fun BikeAnalyticsScreen(
                             }
                         }
                     }
-                    if (savedFtp == null && estimate != null) {
-                        Text("Это оценка по лучшему непрерывному 20-минутному отрезку, а не подтверждённый тест.", color = Muted, style = MaterialTheme.typography.bodySmall)
-                        Button(onClick = { confirmFtp = true }, modifier = Modifier.fillMaxWidth()) { Text("Подтвердить FTP " + estimate.toInt() + " Вт") }
-                    }
+
                 }
             }
         }
@@ -3042,29 +3032,23 @@ private fun BikeAnalyticsScreen(
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("История FTP", fontWeight = FontWeight.Bold)
-                    val historyPoints = ftpStepHistory(ftpHistory, workoutEstimates).takeLast(24)
-                    if (historyPoints.isEmpty()) {
-                        Text("Пока нет подходящих тренировок. Для расчёта добавь в профиль пульс покоя и максимальный пульс.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    if (ftpHistory.isEmpty()) {
+                        Text("Пока нет подтверждённых значений FTP. Добавь FTP в профиль, чтобы увидеть историю.", color = Muted, style = MaterialTheme.typography.bodySmall)
                     } else {
+                        val historyPoints = ftpHistory.takeLast(24)
                         SimpleLineChart(
-                            historyPoints.map { it.second.toFloat() },
-                            historyPoints.map { DateTimeFormatter.ofPattern("dd.MM", Locale("ru")).withZone(zone).format(Instant.ofEpochMilli(it.first)) },
+                            historyPoints.map { it.value.toFloat() },
+                            historyPoints.map { DateTimeFormatter.ofPattern("dd.MM", Locale("ru")).withZone(zone).format(Instant.ofEpochMilli(it.effectiveAt)) },
                             Modifier.fillMaxWidth().height(150.dp),
                             stepLine = true
                         )
-                        Text("Расчётные точки — тренировки; подтверждённые — сохранённый FTP.", color = Muted, style = MaterialTheme.typography.labelSmall)
                         historyPoints.takeLast(6).asReversed().forEach { point ->
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text(DateTimeFormatter.ofPattern("dd.MM.yy", Locale("ru")).withZone(zone).format(Instant.ofEpochMilli(point.first)), Modifier.weight(1f), color = Muted, style = MaterialTheme.typography.bodySmall)
-                                Text(point.third, Modifier.weight(1f), color = Muted, style = MaterialTheme.typography.bodySmall)
-                                Text("${point.second.toInt()} Вт", fontWeight = FontWeight.SemiBold)
+                                Text(DateTimeFormatter.ofPattern("dd.MM.yy", Locale("ru")).withZone(zone).format(Instant.ofEpochMilli(point.effectiveAt)), Modifier.weight(1f), color = Muted, style = MaterialTheme.typography.bodySmall)
+                                Text("Подтверждён", Modifier.weight(1f), color = Muted, style = MaterialTheme.typography.bodySmall)
+                                Text("${point.value.toInt()} Вт", fontWeight = FontWeight.SemiBold)
                             }
                         }
-                    }
-                    if (restingHr == null || maxHr == null) {
-                        Text("Для расчётных точек нужны «Пульс в покое» и «Максимальный пульс» в профиле.", color = Muted, style = MaterialTheme.typography.bodySmall)
-                    } else {
-                        Text("Подходящих тренировок: ${workoutEstimates.size}. Нужны непрерывные 20 минут с мощностью и пульсом; средний пульс — не ниже 60% резерва ЧСС.", color = Muted, style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
@@ -3074,13 +3058,20 @@ private fun BikeAnalyticsScreen(
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Кривая мощности", fontWeight = FontWeight.Bold)
                     Text("Лучшие непрерывные отрезки за всю историю", color = Muted, style = MaterialTheme.typography.bodySmall)
-                    listOf(60 to "1 мин", 300 to "5 мин", 600 to "10 мин", 1200 to "20 мин", 3600 to "60 мин").forEach { pair ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Длительность", Modifier.weight(1f), color = Muted, style = MaterialTheme.typography.labelSmall)
+                        Text("Мощность", Modifier.weight(1f), color = Muted, style = MaterialTheme.typography.labelSmall)
+                        Text("Дата", Modifier.weight(1f), textAlign = TextAlign.End, color = Muted, style = MaterialTheme.typography.labelSmall)
+                    }
+                    HorizontalDivider(color = Muted.copy(alpha = 0.25f))
+                    listOf(60 to "1 мин", 300 to "5 мин", 600 to "10 мин", 1200 to "20 мин", 3600 to "60 мин").forEachIndexed { index, pair ->
                         val best = bests[pair.first]
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(pair.second, Modifier.width(64.dp), color = Muted, style = MaterialTheme.typography.bodySmall)
+                        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(pair.second, Modifier.weight(1f), color = Muted, style = MaterialTheme.typography.bodySmall)
                             Text(best?.let { it.watts.toInt().toString() + " Вт" } ?: "—", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                            if (best != null) Text(DateTimeFormatter.ofPattern("dd.MM.yy", Locale("ru")).withZone(zone).format(Instant.ofEpochMilli(best.startTime)), color = Muted, style = MaterialTheme.typography.labelSmall)
+                            Text(best?.let { DateTimeFormatter.ofPattern("dd.MM.yy", Locale("ru")).withZone(zone).format(Instant.ofEpochMilli(it.startTime)) } ?: "—", Modifier.weight(1f), textAlign = TextAlign.End, color = Muted, style = MaterialTheme.typography.bodySmall)
                         }
+                        if (index < 4) HorizontalDivider(color = Muted.copy(alpha = 0.12f))
                     }
                 }
             }
@@ -3096,14 +3087,23 @@ private fun BikeAnalyticsScreen(
                         Row(Modifier.fillMaxWidth().height(12.dp).background(Bg, RoundedCornerShape(8.dp))) {
                             zoneData.seconds.forEachIndexed { i, value -> if (value > 0) Box(Modifier.weight(value.toFloat()).fillMaxHeight().background(colors[i])) }
                         }
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Зона", Modifier.weight(0.8f), color = Muted, style = MaterialTheme.typography.labelSmall)
+                            Text("Диапазон", Modifier.weight(1.2f), color = Muted, style = MaterialTheme.typography.labelSmall)
+                            Text("Время", Modifier.weight(1f), textAlign = TextAlign.End, color = Muted, style = MaterialTheme.typography.labelSmall)
+                        }
+                        HorizontalDivider(color = Muted.copy(alpha = 0.25f))
                         zoneData.seconds.forEachIndexed { i, value ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.size(9.dp).background(colors[i], RoundedCornerShape(50)))
-                                Spacer(Modifier.width(8.dp))
-                                Text(names[i], Modifier.width(30.dp), fontWeight = FontWeight.SemiBold)
-                                Text(ranges[i], Modifier.weight(1f), color = Muted, style = MaterialTheme.typography.bodySmall)
-                                Text((value / 60).toString() + " мин", style = MaterialTheme.typography.bodySmall)
+                            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Row(Modifier.weight(0.8f), verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.size(9.dp).background(colors[i], RoundedCornerShape(50)))
+                                    Spacer(Modifier.width(7.dp))
+                                    Text(names[i], fontWeight = FontWeight.SemiBold)
+                                }
+                                Text(ranges[i], Modifier.weight(1.2f), color = Muted, style = MaterialTheme.typography.bodySmall)
+                                Text((value / 60).toString() + " мин", Modifier.weight(1f), textAlign = TextAlign.End, style = MaterialTheme.typography.bodySmall)
                             }
+                            if (i < 6) HorizontalDivider(color = Muted.copy(alpha = 0.12f))
                         }
                     }
                     Text("Нулевые значения мощности учитываются в Z1; пропуски между записями не интерполируются.", color = Muted, style = MaterialTheme.typography.labelSmall)
@@ -3111,11 +3111,4 @@ private fun BikeAnalyticsScreen(
             }
         }
     }
-    if (confirmFtp && estimate != null) AlertDialog(
-        onDismissRequest = { confirmFtp = false },
-        title = { Text("Подтвердить FTP") },
-        text = { Text("Сохранить " + estimate.toInt() + " Вт в профиль? Значение рассчитано как 95% лучшей непрерывной 20-минутной мощности и не будет сохранено без подтверждения.") },
-        confirmButton = { TextButton(onClick = { bests[1200]?.let { onSaveFtp(estimate, it.startTime) }; confirmFtp = false }) { Text("Сохранить") } },
-        dismissButton = { TextButton(onClick = { confirmFtp = false }) { Text("Отмена") } }
-    )
 }
