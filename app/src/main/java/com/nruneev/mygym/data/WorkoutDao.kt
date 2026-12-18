@@ -43,6 +43,9 @@ interface WorkoutDao {
     @Query("SELECT * FROM workout_samples WHERE workoutId = :workoutId ORDER BY timestamp")
     suspend fun getSamples(workoutId: String): List<WorkoutSampleEntity>
 
+    @Query("SELECT * FROM workout_samples ORDER BY timestamp")
+    fun observeAllSamples(): Flow<List<WorkoutSampleEntity>>
+
     @Query("DELETE FROM workout_samples WHERE workoutId = :workoutId")
     suspend fun deleteSamples(workoutId: String)
 
