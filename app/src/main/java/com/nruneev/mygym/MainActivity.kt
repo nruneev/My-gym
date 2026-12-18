@@ -1648,14 +1648,24 @@ private fun MetricValueRow(key: String, history: List<ProfileMetricEntity>, unit
     val latest = history.lastOrNull()
     val valueText = latest?.let { metricDisplayValue(key, it, units) } ?: "Не указано"
     val isRecord = isPerformanceRecord(key)
-    Column(Modifier.fillMaxWidth().then(if (history.isNotEmpty() && !isRecord) Modifier.clickable { onOpenDetails(key) } else Modifier).padding(vertical = 7.dp)) {
+    val canOpen = history.isNotEmpty() && !isRecord
+    Column(
+        Modifier.fillMaxWidth()
+            .then(if (canOpen) Modifier.clickable { onOpenDetails(key) } else Modifier)
+            .padding(vertical = 7.dp)
+    ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(key, fontWeight = FontWeight.Medium)
                 Text(valueText, color = if (latest == null) Muted else Ink, style = MaterialTheme.typography.bodyMedium)
                 latest?.let {
                     val sourceLabel = if (it.source == "COROS") "COROS" else "Ручной ввод"
-                    Text(sourceLabel + " · " + DateTimeFormatter.ofPattern("dd.MM.yyyy").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(it.effectiveAt)), color = Muted, style = MaterialTheme.typography.labelSmall)
+                    Text(
+                        sourceLabel + " · " + DateTimeFormatter.ofPattern("dd.MM.yyyy")
+                            .withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(it.effectiveAt)),
+                        color = Muted,
+                        style = MaterialTheme.typography.labelSmall
+                    )
                 }
             }
             if (isRecord && history.size > 1) {
@@ -1663,9 +1673,13 @@ private fun MetricValueRow(key: String, history: List<ProfileMetricEntity>, unit
                 val lowerIsBetter = key.startsWith("Рекорд ")
                 val improved = if (lowerIsBetter) delta < 0 else delta > 0
                 val arrow = if (delta > 0) "↑" else if (delta < 0) "↓" else "→"
-                Text("$arrow ${String.format(Locale.getDefault(), "%.1f", kotlin.math.abs(delta))}", color = if (delta == 0.0) Muted else if (improved) Green else AccentRed, fontWeight = FontWeight.Bold)
-            } else if (history.size > 1) {
-                MetricSparkline(history)
+                Text(
+                    "$arrow ${String.format(Locale.getDefault(), "%.1f", kotlin.math.abs(delta))}",
+                    color = if (delta == 0.0) Muted else if (improved) Green else AccentRed,
+                    fontWeight = FontWeight.Bold
+                )
+            } else if (canOpen) {
+                Icon(Icons.Default.ChevronRight, contentDescription = "Открыть историю показателя", tint = Muted)
             }
         }
     }
