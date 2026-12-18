@@ -3129,7 +3129,7 @@ private fun BikeAnalyticsScreen(
                             values = chartValues,
                             labels = chartLabels,
                             modifier = Modifier.fillMaxWidth().height(150.dp),
-                            stepLine = true,
+                            stepLine = false,
                             timestamps = chartTimes,
                             forecastFromIndex = forecast?.let { chartValues.size - 2 }
                         )
