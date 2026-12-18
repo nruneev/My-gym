@@ -2824,6 +2824,63 @@ private fun exportStatisticsImage(context: Context, workouts: List<WorkoutEntity
 
 private data class BikePowerBest(val watts: Double, val startTime: Long, val workoutId: String)
 
+private data class WorkoutFtpEstimate(val ftp: Double, val startTime: Long, val workoutId: String, val averagePower: Double, val averageHeartRate: Double)
+
+/** COROS-inspired first pass: continuous 20 min with power+HR; HR >= 60% HR reserve.
+ * FTP = 95% of best qualifying 20-minute power. HR is a quality gate, not a claimed copy
+ * of COROS's unpublished adaptive correction formula.
+ */
+private fun workoutFtpEstimates(workouts: List<WorkoutEntity>, samples: List<WorkoutSampleEntity>, restingHr: Double?, maxHr: Double?): List<WorkoutFtpEstimate> {
+    if (restingHr == null || maxHr == null || maxHr <= restingHr) return emptyList()
+    val minHr = restingHr + (maxHr - restingHr) * 0.60
+    val bikeIds = workouts.filter { it.sport == "Велосипед" }.map { it.id }.toSet()
+    return samples.asSequence()
+        .filter { it.workoutId in bikeIds && it.power != null && it.power > 0 && it.heartRate != null && it.heartRate > 0 }
+        .groupBy { it.workoutId }
+        .mapNotNull { (id, rows) ->
+            val seconds = rows.groupBy { it.timestamp / 1000L }.mapNotNull { (second, points) ->
+                val p = points.mapNotNull { it.power }.takeIf { it.isNotEmpty() }?.average()
+                val h = points.mapNotNull { it.heartRate }.takeIf { it.isNotEmpty() }?.average()
+                if (p == null || h == null) null else Triple(second, p, h)
+            }.sortedBy { it.first }
+            var segment = mutableListOf<Triple<Long, Double, Double>>()
+            var bestPower = 0.0
+            var bestHr = 0.0
+            var bestStart = 0L
+            fun evaluate() {
+                if (segment.size < 1200) return
+                var pSum = 0.0
+                var hSum = 0.0
+                for (i in segment.indices) {
+                    pSum += segment[i].second
+                    hSum += segment[i].third
+                    if (i >= 1200) {
+                        pSum -= segment[i - 1200].second
+                        hSum -= segment[i - 1200].third
+                    }
+                    if (i >= 1199) {
+                        val avgP = pSum / 1200.0
+                        val avgH = hSum / 1200.0
+                        if (avgH >= minHr && avgP > bestPower) {
+                            bestPower = avgP
+                            bestHr = avgH
+                            bestStart = segment[i - 1199].first * 1000L
+                        }
+                    }
+                }
+            }
+            seconds.forEach { point ->
+                if (segment.isNotEmpty() && point.first - segment.last().first != 1L) {
+                    evaluate()
+                    segment = mutableListOf()
+                }
+                segment += point
+            }
+            evaluate()
+            if (bestPower <= 0.0) null else WorkoutFtpEstimate(bestPower * 0.95, bestStart, id, bestPower, bestHr)
+        }.sortedBy { it.startTime }
+}
+
 private fun bikePowerBests(workouts: List<WorkoutEntity>, samples: List<WorkoutSampleEntity>): Map<Int, BikePowerBest> {
     val ids = workouts.filter { it.sport == "Велосипед" }.map { it.id }.toSet()
     val best = mutableMapOf<Int, BikePowerBest>()
@@ -2892,6 +2949,11 @@ private fun BikeAnalyticsScreen(
     val monthSamples = samples.filter { it.workoutId in monthIds }
     val bests = remember(workouts, samples) { bikePowerBests(workouts, samples) }
     val ftpHistory = metrics.filter { it.metricKey == "FTP" }.sortedBy { it.effectiveAt }
+    val restingHr = metrics.filter { it.metricKey == "Пульс в покое" }.maxByOrNull { it.effectiveAt }?.value
+    val maxHr = metrics.filter { it.metricKey == "Максимальный пульс" }.maxByOrNull { it.effectiveAt }?.value
+    val workoutEstimates = remember(workouts, samples, restingHr, maxHr) {
+        workoutFtpEstimates(workouts, samples, restingHr, maxHr)
+    }
     val savedFtp = ftpHistory.lastOrNull()
     val estimate = bests[1200]?.watts?.times(0.95)
     val ftp = savedFtp?.value ?: estimate
@@ -2937,9 +2999,30 @@ private fun BikeAnalyticsScreen(
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("История FTP", fontWeight = FontWeight.Bold)
-                    val history = ftpHistory.takeLast(8)
-                    if (history.isEmpty()) Text("Подтверждённых значений пока нет. Сохрани расчёт, чтобы начать историю.", color = Muted, style = MaterialTheme.typography.bodySmall)
-                    else SimpleLineChart(history.map { it.value.toFloat() }, history.map { DateTimeFormatter.ofPattern("LLL yy", Locale("ru")).withZone(zone).format(Instant.ofEpochMilli(it.effectiveAt)) }, Modifier.fillMaxWidth().height(150.dp))
+                    val historyPoints = (ftpHistory.map { Triple(it.effectiveAt, it.value, "Подтв.") } +
+                        workoutEstimates.map { Triple(it.startTime, it.ftp, "Расчёт") }).sortedBy { it.first }.takeLast(24)
+                    if (historyPoints.isEmpty()) {
+                        Text("Пока нет подходящих тренировок. Для расчёта добавь в профиль пульс покоя и максимальный пульс.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        SimpleLineChart(
+                            historyPoints.map { it.second.toFloat() },
+                            historyPoints.map { DateTimeFormatter.ofPattern("dd.MM", Locale("ru")).withZone(zone).format(Instant.ofEpochMilli(it.first)) },
+                            Modifier.fillMaxWidth().height(150.dp)
+                        )
+                        Text("Расчётные точки — тренировки; подтверждённые — сохранённый FTP.", color = Muted, style = MaterialTheme.typography.labelSmall)
+                        historyPoints.takeLast(6).asReversed().forEach { point ->
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(DateTimeFormatter.ofPattern("dd.MM.yy", Locale("ru")).withZone(zone).format(Instant.ofEpochMilli(point.first)), Modifier.weight(1f), color = Muted, style = MaterialTheme.typography.bodySmall)
+                                Text(point.third, Modifier.weight(1f), color = Muted, style = MaterialTheme.typography.bodySmall)
+                                Text("${point.second.toInt()} Вт", fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                    if (restingHr == null || maxHr == null) {
+                        Text("Для расчётных точек нужны «Пульс в покое» и «Максимальный пульс» в профиле.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        Text("Подходящих тренировок: ${workoutEstimates.size}. Нужны непрерывные 20 минут с мощностью и пульсом; средний пульс — не ниже 60% резерва ЧСС.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
         }
