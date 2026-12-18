@@ -529,7 +529,7 @@ private fun MyGymApp() {
                                     ) { Text(label, fontWeight = FontWeight.SemiBold) }
                                 }
                             }
-                            if (analyticsPage == 0) StatisticsScreen(workouts, dao, selectedMonth, { selectedMonth = selectedMonth.minusMonths(1) }, { selectedMonth = selectedMonth.plusMonths(1) })
+                            if (analyticsPage == 0) StatisticsScreen(workouts, dao, selectedMonth, darkTheme, { selectedMonth = selectedMonth.minusMonths(1) }, { selectedMonth = selectedMonth.plusMonths(1) })
                             else MonthlyProgressScreen(workouts, progressMonth, { progressMonth = progressMonth.minusMonths(1) }, { progressMonth = progressMonth.plusMonths(1) })
                         }
                     }
@@ -770,7 +770,7 @@ private fun ComparisonLine(label: String, current: Double?, previous: Double?, u
 
 @Composable
 private fun StatisticsScreen(
-    workouts: List<WorkoutEntity>, dao: WorkoutDao, month: YearMonth, previous: () -> Unit, next: () -> Unit,
+    workouts: List<WorkoutEntity>, dao: WorkoutDao, month: YearMonth, darkTheme: Boolean, previous: () -> Unit, next: () -> Unit,
  ) {
     val exercises by dao.observeExercises().collectAsState(initial = emptyList())
     val allSets by dao.observeExerciseSets().collectAsState(initial = emptyList())
@@ -840,16 +840,32 @@ private fun StatisticsScreen(
                                         else -> 4
                                     }
                                     Box(Modifier.weight(1f).aspectRatio(1f).background(
-                                        listOf(
+                                        (if (darkTheme) listOf(
+                                            Color(0xFF2B302F),
+                                            Color(0xFF29465A),
+                                            Color(0xFF356789),
+                                            Color(0xFF4D91C2),
+                                            Color(0xFF8FC7FF)
+                                        ) else listOf(
                                             Color(0xFFE9E9E2),
                                             AccentBlue.copy(alpha = 0.22f),
                                             AccentBlue.copy(alpha = 0.40f),
                                             AccentBlue.copy(alpha = 0.64f),
                                             AccentBlue
-                                        )[level],
+                                        ))[level],
                                         RoundedCornerShape(4.dp)
                                     ), contentAlignment = Alignment.Center) {
-                                        if (day > 0) Text(day.toString(), style = MaterialTheme.typography.labelSmall, color = if (level >= 3) Bg else Color.White)
+                                        if (day > 0) Text(
+                                            day.toString(),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = when {
+                                                darkTheme && level == 4 -> Color(0xFF10202B)
+                                                darkTheme -> Ink
+                                                level == 0 -> Color(0xFF303630)
+                                                level >= 3 -> Bg
+                                                else -> Color.White
+                                            }
+                                        )
                                     }
                                 }
                                 repeat(7 - week.size) { Spacer(Modifier.weight(1f)) }
