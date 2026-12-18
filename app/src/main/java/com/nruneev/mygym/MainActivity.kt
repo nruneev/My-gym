@@ -3020,9 +3020,12 @@ private fun BikeAnalyticsScreen(
     val monthWorkouts = workouts.filter { it.sport == "Велосипед" && YearMonth.from(Instant.ofEpochMilli(it.startTime).atZone(zone)) == month }
     val monthIds = monthWorkouts.map { it.id }.toSet()
     val monthSamples = samples.filter { it.workoutId in monthIds }
-    val bests = remember(workouts, samples) { bikePowerBests(workouts, samples) }
+    val bests = remember(monthWorkouts, monthSamples) { bikePowerBests(monthWorkouts, monthSamples) }
+    val monthStart = month.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+    val nextMonthStart = month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
     val ftpHistory = metrics.filter { it.metricKey == "FTP" }.sortedBy { it.effectiveAt }
-    val savedFtp = ftpHistory.lastOrNull()
+    val monthFtpHistory = ftpHistory.filter { it.effectiveAt >= monthStart && it.effectiveAt < nextMonthStart }
+    val savedFtp = ftpHistory.lastOrNull { it.effectiveAt < nextMonthStart }
     val restingHr = metrics.filter { it.metricKey == "Пульс в покое" }.maxByOrNull { it.effectiveAt }?.value
     val maxHr = metrics.filter { it.metricKey == "Максимальный пульс" }.maxByOrNull { it.effectiveAt }?.value
     val workoutEstimates = remember(workouts, samples, restingHr, maxHr) { workoutFtpEstimates(workouts, samples, restingHr, maxHr) }
@@ -3057,9 +3060,9 @@ private fun BikeAnalyticsScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Card(Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = Bg)) {
                             Column(Modifier.padding(12.dp)) {
-                                Text("Подтверждённый FTP", color = Muted, style = MaterialTheme.typography.labelSmall)
+                                Text("FTP на конец месяца", color = Muted, style = MaterialTheme.typography.labelSmall)
                                 Text(ftp?.let { it.toInt().toString() + " Вт" } ?: "—", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineSmall)
-                                Text(if (savedFtp == null) "По 20-минутному отрезку" else "Подтверждён", color = Muted, style = MaterialTheme.typography.labelSmall)
+                                Text(if (savedFtp == null) "Нет подтверждённого FTP" else "Последнее подтверждение на эту дату", color = Muted, style = MaterialTheme.typography.labelSmall)
                             }
                         }
                         Card(Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = Bg)) {
@@ -3075,16 +3078,17 @@ private fun BikeAnalyticsScreen(
             }
         }
         item {
-            CyclingTrainingLoadSection(workouts, samples, metrics)
+            CyclingTrainingLoadSection(workouts, samples, metrics, month)
         }
         item {
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("История FTP", fontWeight = FontWeight.Bold)
-                    if (ftpHistory.isEmpty()) {
-                        Text("Пока нет подтверждённых значений FTP. Добавь FTP в профиль, чтобы увидеть историю.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    Text("Изменения за выбранный месяц", color = Muted, style = MaterialTheme.typography.labelSmall)
+                    if (monthFtpHistory.isEmpty()) {
+                        Text("В этом месяце FTP не менялся. Значение на конец месяца показано выше.", color = Muted, style = MaterialTheme.typography.bodySmall)
                     } else {
-                        val historyPoints = ftpHistory.takeLast(24)
+                        val historyPoints = monthFtpHistory
                         SimpleLineChart(
                             historyPoints.map { it.value.toFloat() },
                             historyPoints.map { DateTimeFormatter.ofPattern("dd.MM", Locale("ru")).withZone(zone).format(Instant.ofEpochMilli(it.effectiveAt)) },
@@ -3117,7 +3121,7 @@ private fun BikeAnalyticsScreen(
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Кривая мощности", fontWeight = FontWeight.Bold)
-                    Text("Лучшие непрерывные отрезки за всю историю", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    Text("Лучшие непрерывные отрезки за выбранный месяц", color = Muted, style = MaterialTheme.typography.bodySmall)
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text("Длительность", Modifier.weight(1f), color = Muted, style = MaterialTheme.typography.labelSmall)
                         Text("Мощность", Modifier.weight(1f), color = Muted, style = MaterialTheme.typography.labelSmall)
@@ -3186,7 +3190,8 @@ private fun BikeAnalyticsScreen(
 private fun CyclingTrainingLoadSection(
     workouts: List<WorkoutEntity>,
     samples: List<WorkoutSampleEntity>,
-    metrics: List<ProfileMetricEntity>
+    metrics: List<ProfileMetricEntity>,
+    month: YearMonth
 ) {
     val result by produceState(
         initialValue = CyclingTrainingLoadResult.empty(),
@@ -3198,7 +3203,11 @@ private fun CyclingTrainingLoadSection(
             CyclingTrainingLoadCalculator.calculate(workouts, samples, metrics)
         }
     }
-    val latest = result.days.lastOrNull()
+    val monthDays = result.days.filter { YearMonth.from(it.date) == month }
+    val latest = monthDays.lastOrNull()
+    val monthWorkouts = result.workouts.filter {
+        YearMonth.from(Instant.ofEpochMilli(it.startTime).atZone(ZoneId.systemDefault())) == month
+    }
     val numberFormat = remember { java.text.DecimalFormat("0.0", java.text.DecimalFormatSymbols(Locale.getDefault())) }
     val historyFormatter = remember { DateTimeFormatter.ofPattern("dd.MM.yy", Locale("ru")) }
 
@@ -3207,7 +3216,7 @@ private fun CyclingTrainingLoadSection(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("Тренировочная нагрузка", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                    Text("Велосипед · вся история", color = Muted, style = MaterialTheme.typography.labelSmall)
+                    Text("Велосипед · выбранный месяц", color = Muted, style = MaterialTheme.typography.labelSmall)
                 }
                 Surface(color = AccentBlue.copy(alpha = 0.16f), shape = RoundedCornerShape(50)) {
                     Text("Мощность", Modifier.padding(horizontal = 10.dp, vertical = 5.dp), color = AccentBlue, style = MaterialTheme.typography.labelSmall)
@@ -3216,10 +3225,19 @@ private fun CyclingTrainingLoadSection(
 
             if (latest == null) {
                 Text(
-                    "Пока недостаточно данных для расчёта. Нужна велотренировка с непрерывными записями мощности и подтверждённый FTP, действовавший на дату этой тренировки.",
+                    if (result.days.isEmpty()) "Пока недостаточно данных для расчёта. Нужна велотренировка с непрерывными записями мощности и подтверждённый FTP, действовавший на дату этой тренировки."
+                    else "В выбранном месяце пока нет рассчитанных дней нагрузки. Расчёт ведётся по всей истории, но графики показывают только выбранный месяц.",
                     color = Muted,
                     style = MaterialTheme.typography.bodySmall
                 )
+                val ridesInMonth = monthWorkouts.takeLast(8).asReversed()
+                if (ridesInMonth.isNotEmpty()) {
+                    Text("Тренировки за месяц", fontWeight = FontWeight.SemiBold)
+                    ridesInMonth.forEach { ride ->
+                        val date = Instant.ofEpochMilli(ride.startTime).atZone(ZoneId.systemDefault()).format(historyFormatter)
+                        Text("${date} · ${ride.status}", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
             } else {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     CyclingLoadSummaryMetric(
@@ -3242,7 +3260,7 @@ private fun CyclingTrainingLoadSection(
                         CyclingLoadLegend(AccentBlue, "Фитнес")
                         CyclingLoadLegend(AccentYellow, "Усталость")
                     }
-                    CyclingLoadChart(result.days, showTsb = false, modifier = Modifier.fillMaxWidth().height(150.dp))
+                    CyclingLoadChart(monthDays, showTsb = false, modifier = Modifier.fillMaxWidth().height(150.dp))
                     Text(
                         "Фитнес (CTL) отражает долгосрочную тренировочную базу и меняется постепенно. Усталость (ATL) показывает влияние недавних нагрузок и реагирует на них быстрее. Регулярные тренировки обычно постепенно повышают обе линии.",
                         color = Muted,
@@ -3255,7 +3273,7 @@ private fun CyclingTrainingLoadSection(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Баланс нагрузки", fontWeight = FontWeight.SemiBold)
                     CyclingLoadLegend(Green, "Баланс · TSB")
-                    CyclingLoadChart(result.days, showTsb = true, modifier = Modifier.fillMaxWidth().height(130.dp))
+                    CyclingLoadChart(monthDays, showTsb = true, modifier = Modifier.fillMaxWidth().height(130.dp))
                     Text(
                         "Баланс показывает разницу между долгосрочной подготовкой и недавней усталостью. Положительное значение означает, что усталость относительно невелика; отрицательное — что недавняя нагрузка выше привычной. Это ориентир для анализа, а не самостоятельная команда тренироваться или отдыхать.",
                         color = Muted,
@@ -3263,7 +3281,7 @@ private fun CyclingTrainingLoadSection(
                     )
                 }
 
-                val incompleteDays = result.days.count { !it.isComplete }
+                val incompleteDays = monthDays.count { !it.isComplete }
                 if (incompleteDays > 0) {
                     Text(
                         "Есть дни с неполными данными (${incompleteDays}). Тренировки без мощности или актуального FTP отмечены отдельно и не считаются днями отдыха.",
@@ -3274,7 +3292,7 @@ private fun CyclingTrainingLoadSection(
 
                 HorizontalDivider(color = Muted.copy(alpha = 0.18f))
                 Text("Последние тренировки", fontWeight = FontWeight.SemiBold)
-                val recentWorkouts = result.workouts.takeLast(8).asReversed()
+                val recentWorkouts = monthWorkouts.takeLast(8).asReversed()
                 recentWorkouts.forEachIndexed { index, ride ->
                     val date = Instant.ofEpochMilli(ride.startTime).atZone(ZoneId.systemDefault()).format(historyFormatter)
                     val details = when (ride.status) {
