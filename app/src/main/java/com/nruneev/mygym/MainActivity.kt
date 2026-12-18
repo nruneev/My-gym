@@ -1563,10 +1563,8 @@ private fun ProfileScreen(
                                                     Text(metricDisplayValue(key, history.last(), units), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, maxLines = 1)
                                                     val delta = if (history.size > 1) history.last().value - history[history.lastIndex - 1].value else null
                                                     if (delta != null) {
-                                                        val lowerIsBetter = key.startsWith("Рекорд ")
-                                                        val improved = if (lowerIsBetter) delta < 0 else delta > 0
-                                                        val arrow = if (delta > 0) "↑" else if (delta < 0) "↓" else "→"
-                                                        Text("$arrow ${String.format(Locale.getDefault(), "%.1f", kotlin.math.abs(delta))}", color = if (delta == 0.0) Muted else if (improved) Green else AccentRed, style = MaterialTheme.typography.labelSmall)
+                                                        val (arrow, improved, unchanged) = metricTrend(delta, key)
+                                                        Text("$arrow ${String.format(Locale.getDefault(), "%.1f", kotlin.math.abs(delta))}", color = if (unchanged) Muted else if (improved) Green else AccentRed, style = MaterialTheme.typography.labelSmall)
                                                     }
                                                 }
                                             }
@@ -1641,7 +1639,24 @@ private fun MetricGroupCard(
     }
 }
 
-private fun isPerformanceRecord(key: String): Boolean = key.startsWith("Рекорд ") || key.startsWith("Мощность ")
+private fun isRunBikeMetric(key: String): Boolean =
+    key in setOf(
+        "VO₂max", "Уровень бега", "Пороговый темп",
+        "Рекорд 1 km", "Рекорд 5 km", "Рекорд 10 km", "Рекорд Half Marathon", "Рекорд Marathon",
+        "Мощность 1 мин", "Мощность 5 мин", "Мощность 10 мин", "Мощность 20 мин",
+        "Мощность 30 мин", "Мощность 60 мин", "FTP"
+    )
+
+private fun isLowerBetterMetric(key: String): Boolean =
+    key == "Пороговый темп" || key.startsWith("Рекорд ")
+
+private fun metricTrend(valueDelta: Double, key: String): Triple<String, Boolean, Boolean> {
+    val improved = if (isLowerBetterMetric(key)) valueDelta < 0 else valueDelta > 0
+    val arrow = if (improved) "↑" else if (valueDelta == 0.0) "→" else "↓"
+    return Triple(arrow, improved, valueDelta == 0.0)
+}
+
+private fun isPerformanceRecord(key: String): Boolean = isRunBikeMetric(key)
 
 @Composable
 private fun MetricValueRow(key: String, history: List<ProfileMetricEntity>, units: DisplayUnits, onOpenDetails: (String) -> Unit) {
@@ -1670,12 +1685,10 @@ private fun MetricValueRow(key: String, history: List<ProfileMetricEntity>, unit
             }
             if (isRecord && history.size > 1) {
                 val delta = history.last().value - history[history.lastIndex - 1].value
-                val lowerIsBetter = key.startsWith("Рекорд ")
-                val improved = if (lowerIsBetter) delta < 0 else delta > 0
-                val arrow = if (delta > 0) "↑" else if (delta < 0) "↓" else "→"
+                val (arrow, improved, unchanged) = metricTrend(delta, key)
                 Text(
                     "$arrow ${String.format(Locale.getDefault(), "%.1f", kotlin.math.abs(delta))}",
-                    color = if (delta == 0.0) Muted else if (improved) Green else AccentRed,
+                    color = if (unchanged) Muted else if (improved) Green else AccentRed,
                     fontWeight = FontWeight.Bold
                 )
             } else if (canOpen && history.size > 1) {
