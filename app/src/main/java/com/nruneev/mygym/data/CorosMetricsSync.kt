@@ -77,7 +77,7 @@ object CorosMetricsSync {
 
         read("EvoLab", "queryEvoLab", JSONObject().put("section", "overview"))?.let { text ->
             val date = LocalDate.now().toString()
-            Regex("""VO2max:\s*([0-9]+(?:\.[0-9]+)?)""", RegexOption.IGNORE_CASE).find(text)?.groupValues?.get(1)?.toDoubleOrNull()?.let { add("VO₂max", it, "мл/кг/мин", date, "current") }
+            Regex("""VO2max:\s*([0-9]+(?:\.[0-9]+)?)""", RegexOption.IGNORE_CASE).find(text)?.groupValues?.get(1)?.toDoubleOrNull()?.let { add("VO₂max", it, "", date, "current") }
             Regex("""Running Level:\s*([0-9]+(?:\.[0-9]+)?)""", RegexOption.IGNORE_CASE).find(text)?.groupValues?.get(1)?.toDoubleOrNull()?.let { add("Уровень бега", it, "балл", date, "current") }
             Regex("""Threshold Pace:\s*(\d+):(\d+)\s*/km""", RegexOption.IGNORE_CASE).find(text)?.let {
                 add("Пороговый темп", (it.groupValues[1].toInt() * 60 + it.groupValues[2].toInt()).toDouble(), "сек/км", date, "current")
