@@ -243,6 +243,7 @@ private fun MyGymApp() {
     var tab by remember { mutableIntStateOf(0) }
     var analyticsPage by remember { mutableIntStateOf(0) }
     var progressMonth by remember { mutableStateOf(YearMonth.now()) }
+    var loadMonth by remember { mutableStateOf(YearMonth.now()) }
     var selectedWorkout by remember { mutableStateOf<String?>(null) }
     var showWorkoutDeleteConfirm by remember { mutableStateOf(false) }
     var showAddWorkout by remember { mutableStateOf(false) }
@@ -458,7 +459,7 @@ private fun MyGymApp() {
                         )
                     }
                     if (tab == 0 && selectedWorkout == null) {
-                        IconButton(onClick = {
+                        if (analyticsPage != 2) IconButton(onClick = {
                             if (analyticsPage == 0) exportStatisticsImage(context, workouts, selectedMonth)
                             else exportProgressImage(context, workouts, progressMonth, displayUnits)
                         }) {
@@ -519,7 +520,7 @@ private fun MyGymApp() {
                                     .background(Panel, RoundedCornerShape(24.dp)).padding(4.dp),
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                listOf("Статистика", "Прогресс").forEachIndexed { index, label ->
+                                listOf("Статистика", "Прогресс", "Нагрузка").forEachIndexed { index, label ->
                                     Box(
                                         Modifier.weight(1f).background(
                                             if (analyticsPage == index) AccentPurple.copy(alpha = 0.22f) else Color.Transparent,
@@ -529,8 +530,11 @@ private fun MyGymApp() {
                                     ) { Text(label, fontWeight = FontWeight.SemiBold) }
                                 }
                             }
-                            if (analyticsPage == 0) StatisticsScreen(workouts, dao, selectedMonth, darkTheme, { selectedMonth = selectedMonth.minusMonths(1) }, { selectedMonth = selectedMonth.plusMonths(1) })
-                            else MonthlyProgressScreen(workouts, progressMonth, { progressMonth = progressMonth.minusMonths(1) }, { progressMonth = progressMonth.plusMonths(1) })
+                            when (analyticsPage) {
+                                0 -> StatisticsScreen(workouts, dao, selectedMonth, darkTheme, { selectedMonth = selectedMonth.minusMonths(1) }, { selectedMonth = selectedMonth.plusMonths(1) })
+                                1 -> MonthlyProgressScreen(workouts, progressMonth, { progressMonth = progressMonth.minusMonths(1) }, { progressMonth = progressMonth.plusMonths(1) })
+                                else -> TrainingLoadScreen(workouts, loadMonth, { loadMonth = loadMonth.minusMonths(1) }, { loadMonth = loadMonth.plusMonths(1) })
+                            }
                         }
                     }
                     tab == 1 -> WorkoutsScreen(workouts, filterSport, { filterSport = it }, onOpen = { selectedWorkout = it }, onImport = { importLauncher.launch(arrayOf("application/octet-stream", "application/vnd.ant.fit", "*/*")) }, onAdd = { showAddWorkout = true })
@@ -722,6 +726,132 @@ private fun MonthlyProgressScreen(
                         modifier = Modifier.fillMaxWidth().height(142.dp)
                     )
                 }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun TrainingLoadScreen(workouts: List<WorkoutEntity>, month: YearMonth, previous: () -> Unit, next: () -> Unit) {
+    val zone = ZoneId.systemDefault()
+    val sessions = workouts.filter { YearMonth.from(Instant.ofEpochMilli(it.startTime).atZone(zone)) == month && it.activeSeconds > 0 }
+    val rated = sessions.filter { it.rpe != null }
+    val activeSeconds = sessions.sumOf { it.activeSeconds }
+    val ratedSeconds = rated.sumOf { it.activeSeconds }
+    val srpe = rated.sumOf { it.activeSeconds / 60.0 * (it.rpe ?: 0) }
+    val rpeCoverage = if (sessions.isEmpty()) 0.0 else rated.size * 100.0 / sessions.size
+    val timeCoverage = if (activeSeconds == 0L) 0.0 else ratedSeconds * 100.0 / activeSeconds
+    val history = (5 downTo 0).map { month.minusMonths(it.toLong()) }
+    val historyValues = history.map { m ->
+        workouts.filter { YearMonth.from(Instant.ofEpochMilli(it.startTime).atZone(zone)) == m && it.activeSeconds > 0 && it.rpe != null }
+            .sumOf { it.activeSeconds / 60.0 * (it.rpe ?: 0) }
+    }
+    val rpeBins = listOf(1..2, 3..4, 5..6, 7..8, 9..10)
+    val rpeCounts = rpeBins.map { bin -> rated.count { workout -> workout.rpe?.let { it in bin } == true }.toDouble() }
+    val durationLabels = listOf("До 30 мин", "30–60 мин", "60–90 мин", "90–120 мин", "Более 120 мин")
+    val durationCounts = listOf(
+        sessions.count { it.activeSeconds < 1800 }.toDouble(),
+        sessions.count { it.activeSeconds >= 1800 && it.activeSeconds < 3600 }.toDouble(),
+        sessions.count { it.activeSeconds >= 3600 && it.activeSeconds < 5400 }.toDouble(),
+        sessions.count { it.activeSeconds >= 5400 && it.activeSeconds < 7200 }.toDouble(),
+        sessions.count { it.activeSeconds >= 7200 }.toDouble()
+    )
+    val title = month.format(DateTimeFormatter.ofPattern("LLLL yyyy", Locale("ru"))).replaceFirstChar { it.uppercase(Locale("ru")) }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = previous) { Icon(Icons.Default.ArrowBack, "Предыдущий месяц") }
+                        Text(title, Modifier.weight(1f), textAlign = TextAlign.Center, fontWeight = FontWeight.Bold)
+                        IconButton(onClick = next, enabled = month < YearMonth.now()) { Icon(Icons.Default.ArrowForward, "Следующий месяц") }
+                    }
+                    if (month == YearMonth.now()) Text("Текущий месяц · данные на сегодня", color = Muted, style = MaterialTheme.typography.labelSmall, modifier = Modifier.align(Alignment.CenterHorizontally))
+                }
+            }
+        }
+        item {
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Сводка за месяц", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        LoadMetric("Общая нагрузка", String.format(Locale.getDefault(), "%.0f", srpe), "баллов sRPE", Modifier.weight(1f))
+                        LoadMetric("Тренировки", sessions.size.toString(), "с активным временем", Modifier.weight(1f))
+                    }
+                    HorizontalDivider(color = Muted.copy(alpha = 0.16f))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        LoadCoverageMetric("Заполнение RPE", rpeCoverage, "${rated.size} из ${sessions.size}", Modifier.weight(1f))
+                        LoadCoverageMetric("Покрытие времени", timeCoverage, "${ratedSeconds / 3600} ч ${ratedSeconds % 3600 / 60} мин", Modifier.weight(1f))
+                    }
+                    Text("sRPE = минуты активности × RPE. Тренировки без оценки не включаются в сумму.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        item {
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Динамика нагрузки по месяцам", fontWeight = FontWeight.Bold)
+                    Text("Суммарный sRPE · текущий месяц может быть неполным", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    LoadBarChart(history.map { it.format(DateTimeFormatter.ofPattern("LLL", Locale("ru"))) }, historyValues)
+                }
+            }
+        }
+        item {
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Распределение тренировок по RPE", fontWeight = FontWeight.Bold)
+                    Text("Количество тренировок с оценкой", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    LoadBarChart(rpeBins.map { "${it.first}–${it.last}" }, rpeCounts, " шт.")
+                    if (rated.isEmpty()) Text("За этот месяц нет тренировок с оценкой RPE.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        item {
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Распределение тренировок по длительности", fontWeight = FontWeight.Bold)
+                    Text("Все тренировки с активным временем, независимо от RPE", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    LoadBarChart(durationLabels, durationCounts, " шт.")
+                    if (sessions.isEmpty()) Text("За этот месяц нет тренировок с активным временем.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LoadMetric(label: String, value: String, detail: String, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(label, color = Muted, style = MaterialTheme.typography.labelSmall)
+        Text(value, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineSmall)
+        Text(detail, color = Muted, style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+@Composable
+private fun LoadCoverageMetric(label: String, percent: Double, detail: String, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Text(label, color = Muted, style = MaterialTheme.typography.labelSmall)
+        Text(String.format(Locale.getDefault(), "%.0f%%", percent), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineSmall)
+        Box(Modifier.fillMaxWidth().height(7.dp).background(Bg, RoundedCornerShape(8.dp))) {
+            Box(Modifier.fillMaxWidth((percent / 100.0).toFloat().coerceIn(0f, 1f)).fillMaxHeight().background(Green, RoundedCornerShape(8.dp)))
+        }
+        Text(detail, color = Muted, style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+@Composable
+private fun LoadBarChart(labels: List<String>, values: List<Double>, suffix: String = "") {
+    val maxValue = (values.maxOrNull() ?: 0.0).coerceAtLeast(1.0)
+    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        labels.forEachIndexed { index, label ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(label, Modifier.widthIn(min = 70.dp, max = 112.dp), color = Muted, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                Box(Modifier.weight(1f).height(11.dp).background(Bg, RoundedCornerShape(8.dp))) {
+                    Box(Modifier.fillMaxWidth((values[index] / maxValue).toFloat().coerceIn(0f, 1f)).fillMaxHeight().background(AccentBlue, RoundedCornerShape(8.dp)))
+                }
+                Text(String.format(Locale.getDefault(), "%.0f", values[index]) + suffix, Modifier.widthIn(min = 30.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.labelSmall)
             }
         }
     }
@@ -1979,7 +2109,7 @@ private fun AddWorkoutDialog(onDismiss: () -> Unit, onSave: (String, Long, Int, 
     var duration by remember { mutableStateOf("45") }
     var distance by remember { mutableStateOf("") }
     var hr by remember { mutableStateOf("") }
-    var rpe by remember { mutableIntStateOf(5) }
+    var rpe by remember { mutableStateOf<Int?>(null) }
     var notes by remember { mutableStateOf("") }
     var dateMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var showDatePicker by remember { mutableStateOf(false) }
@@ -2005,8 +2135,13 @@ private fun AddWorkoutDialog(onDismiss: () -> Unit, onSave: (String, Long, Int, 
             OutlinedTextField(duration, { duration = it.filter(Char::isDigit) }, label = { Text("Активное время, мин") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
             OutlinedTextField(distance, { distance = it.filter { c -> c.isDigit() || c == '.' || c == ',' } }, label = { Text("Дистанция, ${distanceUnit(sport, units)} (если есть)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
             OutlinedTextField(hr, { hr = it.filter(Char::isDigit) }, label = { Text("Средний пульс (если есть)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
-            Text("RPE: $rpe/10")
-            Slider(value = rpe.toFloat(), onValueChange = { rpe = it.toInt() }, valueRange = 1f..10f, steps = 8)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = rpe != null, onCheckedChange = { enabled -> rpe = if (enabled) 5 else null })
+                Text(if (rpe == null) "Указать RPE" else "RPE: $rpe/10")
+            }
+            rpe?.let { value ->
+                Slider(value = value.toFloat(), onValueChange = { rpe = it.toInt() }, valueRange = 1f..10f, steps = 8)
+            }
             OutlinedTextField(notes, { notes = it }, label = { Text("Заметка") })
         }
     }, confirmButton = { TextButton(onClick = {
