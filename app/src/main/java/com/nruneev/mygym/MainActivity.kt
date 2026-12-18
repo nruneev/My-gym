@@ -3112,9 +3112,6 @@ private fun BikeAnalyticsScreen(
             }
         }
         item {
-            CyclingTrainingLoadSection(workouts, samples, metrics, month)
-        }
-        item {
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("История FTP", fontWeight = FontWeight.Bold)
@@ -3155,6 +3152,9 @@ private fun BikeAnalyticsScreen(
                     }
                 }
             }
+        }
+        item {
+            CyclingTrainingLoadSection(workouts, samples, metrics, month)
         }
         item {
             if (estimate != null && (savedFtp == null || estimate > savedFtp.value * 1.02)) {
