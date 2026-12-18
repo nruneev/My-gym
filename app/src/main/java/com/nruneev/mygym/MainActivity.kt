@@ -544,6 +544,11 @@ private fun MyGymApp() {
                     )
                     else -> SettingsScreen(
                         units = displayUnits,
+                        themeMode = themeMode,
+                        onThemeModeChange = { updated ->
+                            themeMode = updated
+                            context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putString("theme_mode", updated.name).apply()
+                        },
                         onUnitsChange = { updated ->
                             displayUnits = updated
                             context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit()
