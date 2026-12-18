@@ -558,7 +558,7 @@ private fun MyGymApp() {
                                 2 -> TrainingLoadScreen(workouts, loadMonth, { loadMonth = loadMonth.minusMonths(1) }, { loadMonth = loadMonth.plusMonths(1) })
                                 else -> BikeAnalyticsScreen(workouts, allWorkoutSamples, metrics, bikeMonth, { bikeMonth = bikeMonth.minusMonths(1) }, { bikeMonth = bikeMonth.plusMonths(1) }, { value, at -> scope.launch { dao.upsertMetric(ProfileMetricEntity(metricKey = "FTP", value = value, unit = "Вт", effectiveAt = at, source = "MANUAL", sourceKey = "bike-analytics-" + at + "-" + UUID.randomUUID().toString())); message = "FTP " + value.toInt() + " Вт сохранён в профиле" } }, { value, _ ->
                                     val prefs = context.getSharedPreferences("ftp_notifications", Context.MODE_PRIVATE)
-                                    if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                                    if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                                         prefs.edit().putInt("pending_watts", value.toInt()).apply()
                                         notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                                     } else postFtpEstimateNotification(context, value.toInt())
@@ -3057,7 +3057,7 @@ private fun BikeAnalyticsScreen(
                             Column(Modifier.padding(12.dp)) {
                                 Text("Подтверждённый FTP", color = Muted, style = MaterialTheme.typography.labelSmall)
                                 Text(ftp?.let { it.toInt().toString() + " Вт" } ?: "—", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineSmall)
-                                Text(if (savedFtp == null) "По 20-минутному отрезку", color = Muted, style = MaterialTheme.typography.labelSmall)
+                                Text(if (savedFtp == null) "По 20-минутному отрезку" else "Подтверждён", color = Muted, style = MaterialTheme.typography.labelSmall)
                             }
                         }
                         Card(Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = Bg)) {
