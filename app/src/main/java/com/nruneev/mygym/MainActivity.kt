@@ -1607,8 +1607,8 @@ private fun metricDisplayValue(key: String, point: ProfileMetricEntity, units: D
 }
 
 @Composable
-private fun MetricSparkline(history: List<ProfileMetricEntity>) {
-    Canvas(Modifier.fillMaxWidth().height(38.dp)) {
+private fun MetricSparkline(history: List<ProfileMetricEntity>, modifier: Modifier = Modifier.fillMaxWidth()) {
+    Canvas(modifier.height(38.dp)) {
         val points = history.takeLast(8).map { it.value }
         val min = points.minOrNull() ?: 0.0
         val max = points.maxOrNull() ?: 1.0
@@ -1678,6 +1678,8 @@ private fun MetricValueRow(key: String, history: List<ProfileMetricEntity>, unit
                     color = if (delta == 0.0) Muted else if (improved) Green else AccentRed,
                     fontWeight = FontWeight.Bold
                 )
+            } else if (canOpen && history.size > 1) {
+                MetricSparkline(history, Modifier.width(104.dp))
             } else if (canOpen) {
                 Icon(Icons.Default.ChevronRight, contentDescription = "Открыть историю показателя", tint = Muted)
             }
@@ -1981,7 +1983,7 @@ private fun AddMetricDialog(onDismiss: () -> Unit, onSave: (String, Double, Stri
         "Параметры тела" to listOf("Вес" to units.weight, "Рост" to "см", "Процент жира" to "%", "Мышечная масса" to "кг", "Размер ноги" to "EU"),
         "Сердце" to listOf("Пульс в покое" to "уд/мин", "Средний пульс за день" to "уд/мин", "Максимальный пульс за день" to "уд/мин", "HRV" to "мс", "Пороговый пульс" to "уд/мин", "Максимальный пульс" to "уд/мин"),
         "Сон и восстановление" to listOf("Продолжительность сна" to "мин", "Оценка сна" to "балл", "Глубокий сон" to "%", "Лёгкий сон" to "%", "REM-сон" to "%", "Стресс" to "балл"),
-        "Бег" to listOf("VO₂max" to "", "Уровень бега" to "балл", "Пороговый темп" to "сек/км", "Рекорд 1 km" to "сек", "Рекорд 5 km" to "сек", "Рекорд 10 km" to "сек", "Рекорд Half Marathon" to "сек", "Рекорд Marathon" to "сек"),
+        "Бег" to listOf("VO₂max" to "мл/кг/мин", "Уровень бега" to "балл", "Пороговый темп" to "сек/км", "Рекорд 1 km" to "сек", "Рекорд 5 km" to "сек", "Рекорд 10 km" to "сек", "Рекорд Half Marathon" to "сек", "Рекорд Marathon" to "сек"),
         "Велосипед" to listOf("Мощность 1 мин" to "Вт", "Мощность 5 мин" to "Вт", "Мощность 10 мин" to "Вт", "Мощность 20 мин" to "Вт", "Мощность 30 мин" to "Вт", "Мощность 60 мин" to "Вт", "FTP" to "Вт")
     )
     val selected = catalog.flatMap { it.second }.firstOrNull { it.first == key }
