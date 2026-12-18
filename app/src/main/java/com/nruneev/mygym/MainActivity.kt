@@ -48,6 +48,7 @@ import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.*
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
@@ -83,15 +84,35 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
-private val Bg = Color(0xFFF0F2ED)
-private val Panel = Color(0xFFFAFBF8)
-private val Green = Color(0xFF72B88A)
-private val AccentRed = Color(0xFFE45D62)
-private val AccentYellow = Color(0xFFE8C96D)
-private val AccentPurple = Color(0xFF9276A8)
-private val AccentBlue = Color(0xFF80BEFF)
-private val Muted = Color(0xFF737A73)
-private val Ink = Color(0xFF252A27)
+private var Bg by mutableStateOf(Color(0xFFF0F2ED))
+private var Panel by mutableStateOf(Color(0xFFFAFBF8))
+private var Green by mutableStateOf(Color(0xFF72B88A))
+private var AccentRed by mutableStateOf(Color(0xFFE45D62))
+private var AccentYellow by mutableStateOf(Color(0xFFE8C96D))
+private var AccentPurple by mutableStateOf(Color(0xFF9276A8))
+private var AccentBlue by mutableStateOf(Color(0xFF80BEFF))
+private var Muted by mutableStateOf(Color(0xFF737A73))
+private var Ink by mutableStateOf(Color(0xFF252A27))
+
+private enum class ThemeMode(val title: String) {
+    LIGHT("Светлая"), DARK("Тёмная"), SYSTEM("Системная");
+    companion object {
+        fun load(context: Context): ThemeMode =
+            entries.firstOrNull { it.name == context.getSharedPreferences("settings", Context.MODE_PRIVATE).getString("theme_mode", "SYSTEM") } ?: SYSTEM
+    }
+}
+
+private fun applyPalette(dark: Boolean) {
+    Bg = if (dark) Color(0xFF101412) else Color(0xFFF0F2ED)
+    Panel = if (dark) Color(0xFF1B211E) else Color(0xFFFAFBF8)
+    Green = if (dark) Color(0xFF83D6A0) else Color(0xFF72B88A)
+    AccentRed = if (dark) Color(0xFFFF858A) else Color(0xFFE45D62)
+    AccentYellow = if (dark) Color(0xFFF2D47B) else Color(0xFFE8C96D)
+    AccentPurple = if (dark) Color(0xFFB69AD0) else Color(0xFF9276A8)
+    AccentBlue = if (dark) Color(0xFF8FC7FF) else Color(0xFF80BEFF)
+    Muted = if (dark) Color(0xFFA0AAA3) else Color(0xFF737A73)
+    Ink = if (dark) Color(0xFFE7EDE8) else Color(0xFF252A27)
+}
 private val sports = listOf("Велосипед", "Бег", "Плавание", "Силовая", "Другое")
 private val SportColors = listOf(
     Color(0xFF80BEFF), Color(0xFF72B88A), Color(0xFFE8C96D),
@@ -215,6 +236,10 @@ private fun MyGymApp() {
     val metrics by dao.observeMetrics().collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
     var displayUnits by remember { mutableStateOf(DisplayUnits.load(context)) }
+    var themeMode by remember { mutableStateOf(ThemeMode.load(context)) }
+    val systemDark = isSystemInDarkTheme()
+    val darkTheme = when (themeMode) { ThemeMode.LIGHT -> false; ThemeMode.DARK -> true; ThemeMode.SYSTEM -> systemDark }
+    SideEffect { applyPalette(darkTheme) }
     var tab by remember { mutableIntStateOf(0) }
     var analyticsPage by remember { mutableIntStateOf(0) }
     var progressMonth by remember { mutableStateOf(YearMonth.now()) }
@@ -400,7 +425,11 @@ private fun MyGymApp() {
         }
     }
     MaterialTheme(
-        colorScheme = lightColorScheme(
+        colorScheme = if (darkTheme) darkColorScheme(
+            background = Bg, surface = Panel, primary = AccentBlue, onPrimary = Color(0xFF10202B),
+            onBackground = Ink, onSurface = Ink, secondary = AccentPurple,
+            tertiary = AccentBlue, error = AccentRed, outline = Muted
+        ) else lightColorScheme(
             background = Bg, surface = Panel, primary = AccentBlue, onPrimary = Color.White,
             onBackground = Ink, onSurface = Ink, secondary = AccentPurple,
             tertiary = AccentBlue, error = AccentRed, outline = AccentBlue
@@ -1824,6 +1853,8 @@ private fun MetricHistoryChart(history: List<ProfileMetricEntity>) {
 @Composable
 private fun SettingsScreen(
     units: DisplayUnits,
+    themeMode: ThemeMode,
+    onThemeModeChange: (ThemeMode) -> Unit,
     onUnitsChange: (DisplayUnits) -> Unit,
     onBackup: () -> Unit,
     onRestore: () -> Unit,
@@ -1839,6 +1870,23 @@ private fun SettingsScreen(
                     Text("Резервное копирование", fontWeight = FontWeight.Bold)
                     Button(onClick = onBackup, modifier = Modifier.fillMaxWidth()) { Text("Создать копию ZIP") }
                     OutlinedButton(onClick = { confirmRestore = true }, modifier = Modifier.fillMaxWidth()) { Text("Восстановить из ZIP") }
+                }
+            }
+        }
+        item {
+            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Оформление", fontWeight = FontWeight.Bold)
+                    Text("Тема приложения", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        ThemeMode.entries.forEachIndexed { index, mode ->
+                            SegmentedButton(
+                                selected = themeMode == mode,
+                                onClick = { onThemeModeChange(mode) },
+                                shape = SegmentedButtonDefaults.itemShape(index, ThemeMode.entries.size)
+                            ) { Text(mode.title, maxLines = 1) }
+                        }
+                    }
                 }
             }
         }
