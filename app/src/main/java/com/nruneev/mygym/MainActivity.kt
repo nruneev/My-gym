@@ -763,6 +763,51 @@ private fun MonthlyProgressScreen(
 }
 
 
+private fun calculateOverallTrainingLoad(
+    workouts: List<WorkoutEntity>,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+    today: java.time.LocalDate = java.time.LocalDate.now(zoneId)
+): List<DailyCyclingLoad> {
+    val sessions = workouts.filter { it.activeSeconds > 0L }
+    val byDate = sessions.groupBy {
+        Instant.ofEpochMilli(it.startTime).atZone(zoneId).toLocalDate()
+    }
+    val firstScoredDate = sessions
+        .filter { it.rpe != null }
+        .minOfOrNull { Instant.ofEpochMilli(it.startTime).atZone(zoneId).toLocalDate() }
+        ?: return emptyList()
+    val lastDate = maxOf(today, byDate.keys.maxOrNull() ?: today)
+    val result = ArrayList<DailyCyclingLoad>()
+    var ctl = 0.0
+    var atl = 0.0
+    var date = firstScoredDate
+    while (!date.isAfter(lastDate)) {
+        val daySessions = byDate[date].orEmpty()
+        val scored = daySessions.filter { it.rpe != null }
+        val complete = daySessions.all { it.rpe != null }
+        val dailyLoad = if (complete) {
+            scored.sumOf { it.activeSeconds / 60.0 * (it.rpe ?: 0) }
+        } else 0.0
+        val tsbAtStart = ctl - atl
+        if (complete) {
+            ctl += (dailyLoad - ctl) / 42.0
+            atl += (dailyLoad - atl) / 7.0
+        }
+        result += DailyCyclingLoad(
+            date = date,
+            tss = dailyLoad,
+            ctl = ctl,
+            atl = atl,
+            tsb = tsbAtStart,
+            isComplete = complete,
+            workoutCount = daySessions.size,
+            scoredWorkoutCount = scored.size
+        )
+        date = date.plusDays(1)
+    }
+    return result
+}
+
 @Composable
 private fun TrainingLoadScreen(workouts: List<WorkoutEntity>, month: YearMonth, previous: () -> Unit, next: () -> Unit) {
     val zone = ZoneId.systemDefault()
@@ -788,6 +833,10 @@ private fun TrainingLoadScreen(workouts: List<WorkoutEntity>, month: YearMonth, 
         sessions.count { it.activeSeconds >= 5400 && it.activeSeconds < 7200 }.toDouble(),
         sessions.count { it.activeSeconds >= 7200 }.toDouble()
     )
+    val overallLoad = remember(workouts, month) { calculateOverallTrainingLoad(workouts, zone) }
+    val monthLoadDays = overallLoad.filter { YearMonth.from(it.date) == month }
+    val latestOverallLoad = monthLoadDays.lastOrNull()
+    val incompleteLoadDays = monthLoadDays.count { !it.isComplete }
     val title = month.format(DateTimeFormatter.ofPattern("LLLL yyyy", Locale("ru"))).replaceFirstChar { it.uppercase(Locale("ru")) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
@@ -816,6 +865,40 @@ private fun TrainingLoadScreen(workouts: List<WorkoutEntity>, month: YearMonth, 
                         LoadCoverageMetric("Покрытие времени", timeCoverage, "${ratedSeconds / 3600} ч ${ratedSeconds % 3600 / 60} мин", Modifier.weight(1f))
                     }
                     Text("sRPE = минуты активности × RPE. Тренировки без оценки не включаются в сумму.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        item {
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Общая тренированность и усталость", fontWeight = FontWeight.Bold)
+                    Text("Все виды спорта · нагрузка по sRPE · CTL 42 дня / ATL 7 дней", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    if (latestOverallLoad == null) {
+                        Text("Недостаточно данных. Для расчёта нужна хотя бы одна тренировка с активным временем и оценкой RPE.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            CyclingLoadSummaryMetric("Фитнес", String.format(Locale.getDefault(), "%.1f", latestOverallLoad.ctl), "CTL · 42 дня", AccentBlue, Modifier.weight(1f))
+                            CyclingLoadSummaryMetric("Усталость", String.format(Locale.getDefault(), "%.1f", latestOverallLoad.atl), "ATL · 7 дней", AccentYellow, Modifier.weight(1f))
+                            CyclingLoadSummaryMetric("Баланс", String.format(Locale.getDefault(), "%+.1f", latestOverallLoad.tsb), "TSB", Green, Modifier.weight(1f))
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Фитнес и усталость", fontWeight = FontWeight.SemiBold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                CyclingLoadLegend(AccentBlue, "Фитнес")
+                                CyclingLoadLegend(AccentYellow, "Усталость")
+                            }
+                            CyclingLoadChart(monthLoadDays, showTsb = false, modifier = Modifier.fillMaxWidth().height(150.dp))
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Баланс нагрузки", fontWeight = FontWeight.SemiBold)
+                            CyclingLoadLegend(Green, "Баланс · TSB")
+                            CyclingLoadChart(monthLoadDays, showTsb = true, modifier = Modifier.fillMaxWidth().height(130.dp))
+                        }
+                        Text("Общая нагрузка рассчитывается для всех видов спорта: минуты активности × RPE. Дни с тренировками без RPE не считаются отдыхом и не изменяют CTL/ATL.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                        if (incompleteLoadDays > 0) {
+                            Text("Дней с неполными данными RPE: $incompleteLoadDays. Их нагрузка не учитывается до заполнения оценки.", color = AccentYellow, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
                 }
             }
         }
