@@ -256,7 +256,15 @@ private fun MyGymApp() {
     val db = remember { AppDatabase.get(context) }
     val dao = remember { db.workoutDao() }
     val workouts by dao.observeWorkouts().collectAsState(initial = emptyList())
-    val allWorkoutSamples by dao.observeAllSamples().collectAsState(initial = emptyList())
+    val sampleMonth = when {
+        tab == 0 && analyticsPage == 3 -> bikeMonth
+        tab == 0 && analyticsPage == 4 -> runMonth
+        else -> YearMonth.now()
+    }
+    val sampleRangeStart = sampleMonth.atDay(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    val sampleRangeEnd = sampleMonth.plusMonths(1).atDay(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    val allWorkoutSamples by dao.observeSamplesBetween(sampleRangeStart, sampleRangeEnd)
+        .collectAsState(initial = emptyList())
     val exercises by dao.observeExercises().collectAsState(initial = emptyList())
     val metrics by dao.observeMetrics().collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
