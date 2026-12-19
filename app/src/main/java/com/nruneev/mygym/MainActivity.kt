@@ -2045,6 +2045,28 @@ private fun BodyCompositionScreen(
         bmi < 30.0 -> "ИМТ выше стандартного диапазона."
         else -> "ИМТ существенно выше стандартного диапазона."
     }
+    val bodyType = when {
+        bmi == null || fat == null || fatReference == null -> null
+        fat.value > fatReference.endInclusive ->
+            "Плотное телосложение с повышенной долей жировой массы"
+        fat.value < fatReference.start ->
+            if (bmi < 18.5) "Худощавое телосложение" else "Стройное, сухое телосложение"
+        bmi < 18.5 -> "Худощавое телосложение"
+        bmi < 25.0 -> "Сбалансированное телосложение"
+        bmi < 30.0 -> "Крепкое, плотное телосложение"
+        else -> "Крупное телосложение"
+    }
+    val bodyTypeExplanation = when {
+        bodyType == null -> "Для ориентировочного определения типа телосложения нужны рост, вес, процент жира, возраст и пол."
+        fat != null && fatReference != null && fat.value > fatReference.endInclusive ->
+            "Оценка учитывает повышенный процент жира относительно возрастного и полового диапазона. Это описание состава тела, а не оценка здоровья."
+        fat != null && fatReference != null && fat.value < fatReference.start ->
+            "Оценка учитывает низкую долю жира. При этом ИМТ помогает отличить худощавое телосложение от стройного."
+        bmi != null && bmi >= 25.0 && fat != null && fatReference != null && fat.value <= fatReference.endInclusive ->
+            "Масса относительно роста повышена, но процент жира не выше выбранного ориентира. Возможно, на ИМТ влияет безжировая и мышечная масса; по данным бытовых весов точно разделить их нельзя."
+        else ->
+            "Оценка основана на ИМТ и проценте жира. Показатель мышечной массы и его доля от веса приводятся дополнительно, но не используются как самостоятельная норма: у этого показателя нет универсального порога для всех весов."
+    }
     val weightRows = all["Вес"].orEmpty()
     val fatRows = all["Процент жира"].orEmpty()
     val muscleRows = all["Мышечная масса"].orEmpty()
@@ -2073,6 +2095,10 @@ private fun BodyCompositionScreen(
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                         Text("Системный анализ", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
                         Text(bmiAssessment, color = if (bmi != null && bmi in 18.5..24.9) Green else AccentBlue, fontWeight = FontWeight.Bold)
+                        Text("Тип телосложения", color = Muted, style = MaterialTheme.typography.labelMedium)
+                        Text(bodyType ?: "Недостаточно данных", color = AccentBlue, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                        Text(bodyTypeExplanation, color = Muted, style = MaterialTheme.typography.bodySmall)
+                        Text("Это описательная оценка по сочетанию ИМТ и процента жира, а не медицинская классификация или определение генетического соматотипа.", color = Muted, style = MaterialTheme.typography.bodySmall)
                         if (bmi != null) Text("ИМТ " + String.format(Locale.getDefault(), "%.1f", bmi) + " — ориентир для взрослых. Он не различает мышечную и жировую ткань и может завышать оценку при развитой мускулатуре.", color = Muted, style = MaterialTheme.typography.bodySmall)
                         if (fat != null) {
                             Text("Норма жира для профиля: " + gender + ", " + (age?.let { "$it лет" } ?: "возраст не указан") + ".", color = Muted, style = MaterialTheme.typography.bodySmall)
