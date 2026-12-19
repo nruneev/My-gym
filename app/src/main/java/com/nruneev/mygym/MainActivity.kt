@@ -524,6 +524,9 @@ private fun MyGymApp() {
                             Icon(Icons.Default.Share, contentDescription = if (analyticsPage == 0) "Экспорт статистики" else "Экспорт прогресса")
                         }
                     }
+                    if (tab == 3) {
+                        IconButton(onClick = { showMetric = true }) { Icon(Icons.Default.Add, contentDescription = "Добавить показатель", tint = AccentBlue) }
+                    }
                     if (tab == 3 && corosConnected) {
                         IconButton(onClick = {
                             if (!corosMetricsSyncing) scope.launch {
@@ -1864,8 +1867,8 @@ private fun ProfileScreen(
                 }
                 if (page == 0) {
                     item { BodyCompositionEntryCard(metrics, units, onOpen = { bodyCompositionOpen = true }) }
-                    item { MetricGroupCard("Физические параметры", metrics, listOf("Рост", "Размер ноги"), units, onAdd) { detailKey = it } }
-                    item { MetricGroupCard("Спортивные настройки", metrics, listOf("Максимальный пульс", "FTP"), units, onAdd) { detailKey = it } }
+                    item { MetricGroupCard("Физические параметры", metrics, listOf("Рост", "Размер ноги"), units, {}) { detailKey = it } }
+                    item { MetricGroupCard("Спортивные настройки", metrics, listOf("Максимальный пульс", "FTP"), units, {}) { detailKey = it } }
                 } else {
                     item {
                         Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
@@ -1973,108 +1976,104 @@ private fun BodyCompositionScreen(
     onAdd: () -> Unit,
     onOpenHistory: (String) -> Unit
 ) {
-    var section by remember { mutableStateOf("Обзор") }
     var period by remember { mutableIntStateOf(90) }
     val keys = listOf("Вес", "Процент жира", "Мышечная масса")
-    val histories = keys.associateWith { key ->
-        val all = metrics.filter { it.metricKey == key }.sortedBy { it.effectiveAt }
-        if (period == 0) all else all.filter { it.effectiveAt >= System.currentTimeMillis() - period.toLong() * 86400000L }
-    }
-    val latest = { key: String -> metrics.filter { it.metricKey == key }.maxByOrNull { it.effectiveAt } }
-    val weight = latest("Вес")
-    val fat = latest("Процент жира")
-    val muscle = latest("Мышечная масса")
-    val height = latest("Рост")?.value
-    val bmi = if (weight != null && height != null && height > 0.0) weight.value / (height / 100.0).let { it * it } else null
+    val all = keys.associateWith { key -> metrics.filter { it.metricKey == key }.sortedBy { it.effectiveAt } }
+    val histories = all.mapValues { (_, rows) -> if (period == 0) rows else rows.filter { it.effectiveAt >= System.currentTimeMillis() - period.toLong() * 86400000L } }
+    val weight = metrics.filter { it.metricKey == "Вес" }.maxByOrNull { it.effectiveAt }
+    val fat = metrics.filter { it.metricKey == "Процент жира" }.maxByOrNull { it.effectiveAt }
+    val muscle = metrics.filter { it.metricKey == "Мышечная масса" }.maxByOrNull { it.effectiveAt }
+    val height = metrics.filter { it.metricKey == "Рост" }.maxByOrNull { it.effectiveAt }?.value
+    val bmi = if (weight != null && height != null && height > 0.0) weight.value / ((height / 100.0) * (height / 100.0)) else null
     val fatKg = if (weight != null && fat != null) weight.value * fat.value / 100.0 else null
+    val bmiAssessment = when {
+        bmi == null -> "Для оценки ИМТ нужны рост и вес."
+        bmi < 18.5 -> "ИМТ ниже стандартного диапазона."
+        bmi < 25.0 -> "ИМТ в стандартном диапазоне."
+        bmi < 30.0 -> "ИМТ выше стандартного диапазона."
+        else -> "ИМТ существенно выше стандартного диапазона."
+    }
+    val weightRows = all["Вес"].orEmpty()
+    val fatRows = all["Процент жира"].orEmpty()
+    val muscleRows = all["Мышечная масса"].orEmpty()
+    val weightDelta = if (weightRows.size > 1) weightRows.last().value - weightRows.first().value else null
+    val fatDelta = if (fatRows.size > 1) fatRows.last().value - fatRows.first().value else null
+    val muscleDelta = if (muscleRows.size > 1) muscleRows.last().value - muscleRows.first().value else null
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null); Text("Назад") }
-            Spacer(Modifier.weight(1f))
-            IconButton(onClick = onAdd) { Icon(Icons.Default.Add, "Добавить измерение", tint = AccentPurple) }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).background(Panel, RoundedCornerShape(22.dp)).horizontalScroll(rememberScrollState()).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            listOf("Обзор", "Графики", "История", "Анализ").forEach { label ->
-                Box(Modifier.background(if (section == label) AccentPurple.copy(alpha = 0.28f) else Color.Transparent, RoundedCornerShape(18.dp)).clickable { section = label }.padding(horizontal = 13.dp, vertical = 10.dp)) {
-                    Text(label, fontWeight = if (section == label) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Состав тела", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                        BodyValueRow("Вес", weight?.let { metricDisplayValue("Вес", it, units) } ?: "—")
+                        BodyValueRow("ИМТ", bmi?.let { String.format(Locale.getDefault(), "%.1f", it) } ?: "—")
+                        BodyValueRow("Процент жира", fat?.let { String.format(Locale.getDefault(), "%.1f %%", it.value) } ?: "—")
+                        BodyValueRow("Мышечная масса", muscle?.let { String.format(Locale.getDefault(), "%.1f кг", it.value) } ?: "—")
+                        BodyValueRow("Жировая масса", fatKg?.let { String.format(Locale.getDefault(), "%.1f кг", it) } ?: "—")
+                    }
                 }
             }
-        }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (section == "Обзор") {
-                item {
-                    Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Текущие показатели", modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
-                                Text(weight?.let { DateTimeFormatter.ofPattern("dd MMM yyyy", Locale("ru")).withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(it.effectiveAt)) } ?: "Нет измерений", color = Muted, style = MaterialTheme.typography.labelSmall)
-                            }
-                            BodyValueRow("Вес", weight?.let { metricDisplayValue("Вес", it, units) } ?: "—")
-                            BodyValueRow("ИМТ", bmi?.let { String.format(Locale.getDefault(), "%.1f", it) + if (it in 18.5..24.9) " · Норма" else "" } ?: "Добавь рост и вес")
-                            BodyValueRow("Процент жира", fat?.let { String.format(Locale.getDefault(), "%.1f %%", it.value) } ?: "—")
-                            BodyValueRow("Мышечная масса", muscle?.let { String.format(Locale.getDefault(), "%.1f кг", it.value) } ?: "—")
-                            BodyValueRow("Жировая масса", fatKg?.let { String.format(Locale.getDefault(), "%.1f кг", it) } ?: "Нужны вес и процент жира")
-                        }
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Text("Системный анализ", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                        Text(bmiAssessment, color = if (bmi != null && bmi in 18.5..24.9) Green else AccentBlue, fontWeight = FontWeight.Bold)
+                        if (bmi != null) Text("ИМТ " + String.format(Locale.getDefault(), "%.1f", bmi) + " — ориентир для взрослых. Он не различает мышечную и жировую ткань и может завышать оценку при развитой мускулатуре.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                        if (fat != null) Text("Жировая масса: " + (fatKg?.let { String.format(Locale.getDefault(), "%.1f кг", it) } ?: "—") + ". Для оценки процента жира нужны пол, возраст и метод измерения: нормы отличаются, поэтому без этих данных приложение не ставит оценку «хорошо/плохо».", color = Muted, style = MaterialTheme.typography.bodySmall)
+                        else Text("Добавь процент жира. Его интерпретация зависит от пола, возраста и метода измерения.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                        if (muscle != null) Text("Мышечная масса: " + String.format(Locale.getDefault(), "%.1f кг", muscle.value) + ". Надёжнее всего оценивать её изменение относительно собственных прошлых измерений; абсолютные значения зависят от алгоритма весов.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                        val deltas = mutableListOf<String>()
+                        weightDelta?.let { deltas.add("вес " + (if (it > 0) "+" else "") + String.format(Locale.getDefault(), "%.1f кг", it)) }
+                        fatDelta?.let { deltas.add("жир " + (if (it > 0) "+" else "") + String.format(Locale.getDefault(), "%.1f п.п.", it)) }
+                        muscleDelta?.let { deltas.add("мышцы " + (if (it > 0) "+" else "") + String.format(Locale.getDefault(), "%.1f кг", it)) }
+                        if (deltas.isNotEmpty()) Text("Изменение за всю историю: " + deltas.joinToString(" · "), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall)
                     }
                 }
-                item { BodyTrendCard(histories, units, period, { period = it }, onOpenHistory) }
-            } else if (section == "Графики") {
-                item {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(30 to "1 мес", 90 to "3 мес", 365 to "1 год", 0 to "Всё").forEach { (days, label) ->
-                            FilterChip(selected = period == days, onClick = { period = days }, label = { Text(label) })
-                        }
-                    }
-                }
-                keys.forEach { key ->
-                    item {
-                        val history = histories[key].orEmpty()
-                        Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(key, fontWeight = FontWeight.Bold)
-                                if (history.isEmpty()) Text("Нет измерений за этот период", color = Muted)
-                                else {
-                                    Text(metricDisplayValue(key, history.last(), units), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                                    MetricHistoryChart(history)
-                                }
+            }
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Динамика", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            listOf(30 to "1 мес", 90 to "3 мес", 365 to "1 год", 0 to "Всё").forEach { (days, label) ->
+                                FilterChip(selected = period == days, onClick = { period = days }, label = { Text(label) })
                             }
                         }
-                    }
-                }
-            } else if (section == "История") {
-                item {
-                    Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("История измерений", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                            val all = metrics.filter { it.metricKey in keys }.sortedByDescending { it.effectiveAt }
-                            if (all.isEmpty()) Text("Пока нет измерений. Добавь первое с помощью кнопки +.", color = Muted)
-                            all.forEach { point ->
-                                Row(Modifier.fillMaxWidth().clickable { onOpenHistory(point.metricKey) }.padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(point.metricKey, fontWeight = FontWeight.Medium)
-                                        Text(DateTimeFormatter.ofPattern("dd.MM.yyyy").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(point.effectiveAt)), color = Muted, style = MaterialTheme.typography.labelSmall)
-                                    }
-                                    Text(formatMetricNumber(point.value, point.unit), fontWeight = FontWeight.SemiBold)
-                                }
-                                HorizontalDivider(color = Muted.copy(alpha = 0.14f))
+                        keys.forEach { key ->
+                            val rows = histories[key].orEmpty()
+                            Text(key, color = Muted, style = MaterialTheme.typography.labelMedium)
+                            if (rows.isEmpty()) Text("Нет измерений за период", color = Muted)
+                            else {
+                                Text(metricDisplayValue(key, rows.last(), units), fontWeight = FontWeight.Bold)
+                                MetricHistoryChart(rows)
+                                TextButton(onClick = { onOpenHistory(key) }) { Text("Подробная история", color = AccentBlue) }
                             }
-                        }
-                    }
-                }
-            } else {
-                item {
-                    Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("Изменения состава тела", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
-                            BodyAnalysisLine("Вес", histories["Вес"].orEmpty())
-                            BodyAnalysisLine("Процент жира", histories["Процент жира"].orEmpty())
-                            BodyAnalysisLine("Мышечная масса", histories["Мышечная масса"].orEmpty())
-                            Text("ИМТ рассчитывается по последним значениям роста и веса. Это ориентир, а не самостоятельная оценка физической формы: при развитой мускулатуре он может быть завышен.", color = Muted, style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
             }
-            item { OutlinedButton(onClick = onAdd, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Add, null); Text("Добавить измерение") } }
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("История измерений", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                        val rows = metrics.filter { it.metricKey in keys }.sortedByDescending { it.effectiveAt }
+                        if (rows.isEmpty()) Text("История пока пуста.", color = Muted)
+                        rows.forEach { point ->
+                            Row(Modifier.fillMaxWidth().clickable { onOpenHistory(point.metricKey) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(point.metricKey, fontWeight = FontWeight.Medium)
+                                    Text(DateTimeFormatter.ofPattern("dd.MM.yyyy").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(point.effectiveAt)), color = Muted, style = MaterialTheme.typography.labelSmall)
+                                }
+                                Text(formatMetricNumber(point.value, point.unit), fontWeight = FontWeight.SemiBold)
+                            }
+                            HorizontalDivider(color = Muted.copy(alpha = 0.14f))
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -2187,7 +2186,7 @@ private fun MetricGroupCard(
             keys.forEach { key ->
                 MetricValueRow(key, metrics.filter { it.metricKey == key }.sortedBy { it.effectiveAt }, units, onOpenDetails)
             }
-            TextButton(onClick = onAdd) { Icon(Icons.Default.Add, null); Text("Добавить измерение") }
+            // Добавление показателей вынесено в верхнюю панель профиля.
         }
     }
 }
