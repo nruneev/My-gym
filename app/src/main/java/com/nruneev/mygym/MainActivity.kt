@@ -407,7 +407,14 @@ private fun MyGymApp() {
     }
 
     LaunchedEffect(corosConnected) {
-        if (corosConnected) CorosSyncWorker.schedule(context) else CorosSyncWorker.cancel(context)
+        if (corosConnected) {
+            CorosSyncWorker.schedule(context)
+            // Запускаем обновление тренировок и физических показателей при каждом открытии приложения.
+            // WorkManager выполнит запрос в фоне при наличии сети и не создаст дубликат активной задачи.
+            CorosSyncWorker.syncOnAppOpen(context)
+        } else {
+            CorosSyncWorker.cancel(context)
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -1489,20 +1496,26 @@ private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, showDeleteCo
                     }
                     sets.groupBy { it.exerciseId }.forEach { (exerciseId, exerciseSets) ->
                         val exerciseName = allExercises.firstOrNull { it.id == exerciseId }?.name ?: "Упражнение"
+                        // Лучший подход выбираем по весу, а при равном весе — по числу повторений.
+                        val bestSetComparator = compareBy<ExerciseSetEntity> { it.weightKg ?: 0.0 }
+                            .thenBy { it.reps ?: 0 }
                         val currentBest = exerciseSets
                             .filter { it.kind == "Основной" && it.weightKg != null && it.weightKg > 0.0 }
-                            .maxByOrNull { it.weightKg ?: 0.0 }
+                            .maxWithOrNull(bestSetComparator)
                         val previousWorkout = workoutHistory
                             .filter { it.sport == "Силовая" && it.startTime < currentWorkout.startTime }
                             .filter { candidate ->
-                                setHistory.any { it.workoutId == candidate.id && it.exerciseId == exerciseId && it.kind == "Основной" && it.weightKg != null }
+                                setHistory.any {
+                                    it.workoutId == candidate.id && it.exerciseId == exerciseId &&
+                                        it.kind == "Основной" && it.weightKg != null && it.weightKg > 0.0
+                                }
                             }
                             .maxByOrNull { it.startTime }
                         val previousBest = previousWorkout?.let { previous ->
                             setHistory.filter {
                                 it.workoutId == previous.id && it.exerciseId == exerciseId &&
                                     it.kind == "Основной" && it.weightKg != null && it.weightKg > 0.0
-                            }.maxByOrNull { it.weightKg ?: 0.0 }
+                            }.maxWithOrNull(bestSetComparator)
                         }
                         Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(exerciseName, fontWeight = FontWeight.SemiBold)
@@ -1520,10 +1533,16 @@ private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, showDeleteCo
                                 Text("Сейчас: $currentText", style = MaterialTheme.typography.bodySmall)
                                 Text("Ранее ($previousDate): $previousText", color = Muted, style = MaterialTheme.typography.bodySmall)
                                 if (currentBest != null && previousBest != null) {
-                                    val difference = weightValue(currentBest.weightKg!! - previousBest.weightKg!!, units)
+                                    val weightDifference = weightValue(currentBest.weightKg!! - previousBest.weightKg!!, units)
+                                    val repsDifference = (currentBest.reps ?: 0) - (previousBest.reps ?: 0)
                                     Text(
-                                        "Изменение максимального веса: " + String.format(Locale.getDefault(), "%+.1f %s", difference, units.weight),
-                                        color = if (difference >= 0.0) Green else AccentRed,
+                                        "Вес: " + String.format(Locale.getDefault(), "%+.1f %s", weightDifference, units.weight),
+                                        color = when { weightDifference > 0.0001 -> Green; weightDifference < -0.0001 -> AccentRed; else -> Muted },
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                    Text(
+                                        "Повторения: " + (if (repsDifference > 0) "+" else "") + repsDifference,
+                                        color = when { repsDifference > 0 -> Green; repsDifference < 0 -> AccentRed; else -> Muted },
                                         style = MaterialTheme.typography.labelSmall
                                     )
                                 }
