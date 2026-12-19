@@ -2126,7 +2126,7 @@ private fun BodyCompositionScreen(
                                 else -> "По истории мышечная масса практически не изменилась."
                             }
                             Text(muscleTrend, color = if (muscleDelta != null && muscleDelta > 0.2) Green else Ink.copy(alpha = 0.82f), style = MaterialTheme.typography.bodyMedium)
-                            Text("У Xiaomi это расчётная оценка, которая может включать воду. Универсальной нормы в килограммах нет — лучше сравнивать динамику на одних весах и в одинаковых условиях.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                            
                         } else Text("Добавь мышечную массу, чтобы видеть её долю в весе и изменение по истории.", color = Ink.copy(alpha = 0.82f), style = MaterialTheme.typography.bodyMedium)
                         val deltas = mutableListOf<String>()
                         weightDelta?.let { deltas.add("вес " + (if (it > 0) "+" else "") + String.format(Locale.getDefault(), "%.1f кг", it)) }
