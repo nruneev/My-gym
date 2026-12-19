@@ -3441,10 +3441,10 @@ private fun RunPaceHeartRateChart(points: List<Pair<Float, Float>>, modifier: Mo
         val bottom = 30.dp.toPx()
         val plotWidth = (size.width - left - right).coerceAtLeast(1f)
         val plotHeight = (size.height - top - bottom).coerceAtLeast(1f)
-        val minHr = (kotlin.math.floor((points.minOf { it.first } / 5f).toInt()) * 5f - 5f).coerceAtLeast(70f)
-        val maxHr = (kotlin.math.ceil((points.maxOf { it.first } / 5f).toInt()) * 5f + 5f).coerceAtMost(220f)
-        val minPace = (kotlin.math.floor((points.minOf { it.second } / 30f).toInt()) * 30f - 30f).coerceAtLeast(180f)
-        val maxPace = (kotlin.math.ceil((points.maxOf { it.second } / 30f).toInt()) * 30f + 30f).coerceAtMost(900f)
+        val minHr = (kotlin.math.floor(points.minOf { it.first }.toDouble() / 5.0).toInt() * 5f - 5f).coerceAtLeast(70f)
+        val maxHr = (kotlin.math.ceil(points.maxOf { it.first }.toDouble() / 5.0).toInt() * 5f + 5f).coerceAtMost(220f)
+        val minPace = (kotlin.math.floor(points.minOf { it.second }.toDouble() / 30.0).toInt() * 30f - 30f).coerceAtLeast(180f)
+        val maxPace = (kotlin.math.ceil(points.maxOf { it.second }.toDouble() / 30.0).toInt() * 30f + 30f).coerceAtMost(900f)
         if (maxHr <= minHr || maxPace <= minPace) return@Canvas
         fun x(hr: Float) = left + (hr - minHr) / (maxHr - minHr) * plotWidth
         fun y(pace: Float) = top + (pace - minPace) / (maxPace - minPace) * plotHeight
@@ -3478,7 +3478,9 @@ private fun RunPaceHeartRateChart(points: List<Pair<Float, Float>>, modifier: Mo
             val startHr = minHr.toDouble()
             val endHr = maxHr.toDouble()
             val linePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.rgb(151, 91, 220); strokeWidth = 2.dp.toPx(); style = android.graphics.Paint.Style.STROKE }
-            native.drawLine(x(startHr.toFloat()), y((intercept + slope * startHr).toFloat()), x(endHr.toFloat()), y((intercept + slope * endHr).toFloat()), linePaint)
+            val startPace = (intercept + slope * startHr).toFloat()
+            val endPace = (intercept + slope * endHr).toFloat()
+            native.drawLine(x(startHr.toFloat()), y(startPace), x(endHr.toFloat()), y(endPace), linePaint)
         }
     }
 }
