@@ -621,7 +621,7 @@ private fun MyGymApp() {
                             dao = dao,
                             calendarEvents = calendarEvents,
                             onLinkPlan = { event -> scope.launch { calendarDao.upsertEvent(event.copy(status = "COMPLETED", linkedWorkoutId = workout.id)); message = "План связан с тренировкой" } },
-                            onUnlinkPlan = { event -> scope.launch { calendarDao.upsertEvent(event.copy(status = "PLANNED", linkedWorkoutId = null)); message = "Связь с планом удалена" } },
+                            onUnlinkPlan = { event -> scope.launch { calendarDao.upsertEvent(event.copy(status = "UNLINKED", linkedWorkoutId = null)); message = "Связь с планом удалена" } },
                             showDeleteConfirm = showWorkoutDeleteConfirm,
                             onDeleteConfirmChange = { showWorkoutDeleteConfirm = it },
                             onMessage = { message = it },
@@ -1552,7 +1552,7 @@ private fun WorkoutDetails(
     var pendingPlanConfirmation by remember { mutableStateOf<CalendarEventEntity?>(null) }
     val linkedPlan = calendarEvents.firstOrNull { it.linkedWorkoutId == currentWorkout.id }
     val availablePlans = calendarEvents
-        .filter { it.type == "TRAINING" && it.status == "PLANNED" && it.linkedWorkoutId == null }
+        .filter { it.type == "TRAINING" && it.status in setOf("PLANNED", "UNLINKED") && it.linkedWorkoutId == null }
         .sortedByDescending { CalendarMatching.score(it, currentWorkout) ?: -1.0 }
     LaunchedEffect(currentWorkout.id) {
         samples = dao.getSamples(currentWorkout.id)
