@@ -1926,7 +1926,7 @@ private fun ProfileScreen(
                         }
                     }
                     item { Text("История COROS и ручные измерения хранятся вместе. Повторная синхронизация обновляет совпадающие точки, не удаляя прошлые.", color = Muted, style = MaterialTheme.typography.bodySmall) }
-                    item { OutlinedButton(onClick = onAdd, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Add, null); Text("Добавить показатель") } }
+                    // Добавление показателей вынесено в верхнюю панель профиля.
                 }
             }
         }
@@ -1945,7 +1945,7 @@ private fun BodyCompositionEntryCard(metrics: List<ProfileMetricEntity>, units: 
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Состав тела", modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
-                Text("Открыть ›", color = AccentPurple, fontWeight = FontWeight.SemiBold)
+                Text("Открыть ›", color = AccentBlue, fontWeight = FontWeight.SemiBold)
             }
             Text("Вес, ИМТ, процент жира и мышечная масса", color = Muted, style = MaterialTheme.typography.bodySmall)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
