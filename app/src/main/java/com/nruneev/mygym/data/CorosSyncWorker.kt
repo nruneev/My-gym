@@ -29,7 +29,7 @@ class CorosSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
             val result = CorosSyncManager.syncLastMonth(
                 applicationContext,
                 dao,
-                daysBack = 29
+                daysBack = 1
             )
             val metrics = CorosMetricsSync.sync(applicationContext, dao)
             applicationContext.getSharedPreferences("coros_metrics", Context.MODE_PRIVATE)
