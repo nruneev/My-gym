@@ -43,11 +43,30 @@ interface WorkoutDao {
     @Query("SELECT * FROM workout_samples WHERE workoutId = :workoutId ORDER BY timestamp")
     suspend fun getSamples(workoutId: String): List<WorkoutSampleEntity>
 
+    @Query("SELECT * FROM workout_samples WHERE timestamp >= :fromTimestamp AND timestamp < :toTimestamp ORDER BY timestamp")
+    fun observeSamplesBetween(fromTimestamp: Long, toTimestamp: Long): Flow<List<WorkoutSampleEntity>>
+
     @Query("DELETE FROM workout_samples WHERE workoutId = :workoutId")
     suspend fun deleteSamples(workoutId: String)
 
     @Query("DELETE FROM workouts WHERE id = :id")
     suspend fun deleteWorkout(id: String)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertDeletedCorosWorkout(deleted: DeletedWorkoutEntity)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM deleted_workouts WHERE sourceKey = :sourceKey)")
+    suspend fun isCorosWorkoutDeleted(sourceKey: String): Boolean
+
+    @Transaction
+    suspend fun deleteWorkoutAndRelated(id: String, corosSourceKey: String?) {
+        if (!corosSourceKey.isNullOrBlank()) {
+            insertDeletedCorosWorkout(DeletedWorkoutEntity(sourceKey = corosSourceKey, deletedAt = System.currentTimeMillis()))
+        }
+        deleteSamples(id)
+        deleteExerciseSets(id)
+        deleteWorkout(id)
+    }
 
     @Query("SELECT * FROM exercises ORDER BY name")
     fun observeExercises(): Flow<List<ExerciseEntity>>
@@ -60,6 +79,9 @@ interface WorkoutDao {
 
     @Query("SELECT * FROM exercise_sets WHERE workoutId = :workoutId ORDER BY position")
     suspend fun getExerciseSets(workoutId: String): List<ExerciseSetEntity>
+
+    @Query("SELECT * FROM exercise_sets ORDER BY workoutId, position")
+    fun observeExerciseSets(): Flow<List<ExerciseSetEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertExerciseSets(sets: List<ExerciseSetEntity>)
@@ -75,6 +97,9 @@ interface WorkoutDao {
 
     @Query("SELECT * FROM profile_metrics WHERE metricKey = :key ORDER BY effectiveAt DESC LIMIT 1")
     suspend fun latestMetric(key: String): ProfileMetricEntity?
+
+    @Query("SELECT * FROM profile_metrics WHERE metricKey = :key AND source = :source AND sourceKey = :sourceKey LIMIT 1")
+    suspend fun findMetric(key: String, source: String, sourceKey: String): ProfileMetricEntity?
 
     @Transaction
     suspend fun replaceSamples(workoutId: String, samples: List<WorkoutSampleEntity>) {

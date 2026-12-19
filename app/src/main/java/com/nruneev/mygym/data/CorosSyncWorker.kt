@@ -25,15 +25,16 @@ class CorosSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
     override suspend fun doWork(): Result {
         if (!CorosAuthManager.isConnected(applicationContext)) return Result.success()
         return try {
+            val dao = AppDatabase.get(applicationContext).workoutDao()
             val result = CorosSyncManager.syncLastMonth(
                 applicationContext,
-                AppDatabase.get(applicationContext).workoutDao(),
-                daysBack = 3
+                dao,
+                daysBack = 1
             )
-            showNotification(
-                if (result.unavailable == 0) "Синхронизация COROS завершена" else "Синхронизация COROS завершена с ошибками",
-                "Добавлено: ${result.imported}; уже было: ${result.alreadyPresent}; ошибок: ${result.unavailable}"
-            )
+            val metrics = CorosMetricsSync.sync(applicationContext, dao)
+            applicationContext.getSharedPreferences("coros_metrics", Context.MODE_PRIVATE)
+                .edit().putLong("last_sync", metrics.syncedAt).apply()
+            // Успешная фоновая синхронизация выполняется тихо, без уведомления.
             Result.success()
         } catch (e: Exception) {
             showNotification("Не удалось синхронизировать COROS", e.message ?: "Проверь подключение и авторизацию")
@@ -66,6 +67,17 @@ class CorosSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
         private const val CHANNEL_ID = "coros_sync"
         private const val NOTIFICATION_ID = 4102
         private const val UNIQUE_WORK = "coros_daily_sync"
+        private const val APP_OPEN_WORK = "coros_app_open_sync"
+
+        fun syncOnAppOpen(context: Context) {
+            if (!CorosAuthManager.isConnected(context)) return
+            val request = androidx.work.OneTimeWorkRequestBuilder<CorosSyncWorker>()
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .build()
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                APP_OPEN_WORK, androidx.work.ExistingWorkPolicy.KEEP, request
+            )
+        }
 
         fun schedule(context: Context) {
             if (!CorosAuthManager.isConnected(context)) return

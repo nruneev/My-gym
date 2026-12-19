@@ -1,7 +1,7 @@
 name: Rigeqy Android build
 on:
   push:
-    branches: [ "main", "release/rigeqy-first-release", "feature/coros-integration" ]
+    branches: [ "main", "release/rigeqy-first-release", "feature/coros-integration", "release/rigeqy-1.0.3", "feature/cycling-training-load" ]
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,7 +21,7 @@ jobs:
         with:
           gradle-version: "8.9"
       - name: Build debug APK
-        run: gradle assembleDebug
+        run: gradle testDebugUnitTest assembleDebug
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
