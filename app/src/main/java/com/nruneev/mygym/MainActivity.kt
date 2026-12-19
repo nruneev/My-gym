@@ -614,7 +614,12 @@ private fun MyGymApp() {
                         corosConnected = corosConnected,
                         syncing = corosMetricsSyncing,
                         lastSync = lastMetricsSync,
-                        onAdd = { showMetric = true }
+                        onAdd = { showMetric = true },
+                        onGenderChange = { genderValue ->
+                            scope.launch {
+                                dao.upsertMetric(ProfileMetricEntity(metricKey = "Пол", value = genderValue, unit = "profile", effectiveAt = System.currentTimeMillis(), source = "MANUAL", sourceKey = "profile_gender"))
+                            }
+                        }
                     )
                     else -> SettingsScreen(
                         units = displayUnits,
@@ -1825,9 +1830,13 @@ private fun ProfileScreen(
     syncing: Boolean,
     lastSync: Long,
     onAdd: () -> Unit,
+    onGenderChange: (Double) -> Unit
 ) {
     val units = LocalDisplayUnits.current
     var page by remember { mutableIntStateOf(0) }
+    var showGenderPicker by remember { mutableStateOf(false) }
+    val genderMetric = metrics.firstOrNull { it.metricKey == "Пол" }
+    val gender = when (genderMetric?.value) { 1.0 -> "Мужской"; 2.0 -> "Женский"; else -> "Не указан" }
     var category by remember { mutableStateOf("Сводка") }
     var detailKey by remember { mutableStateOf<String?>(null) }
     var bodyCompositionOpen by remember { mutableStateOf(false) }
@@ -1842,6 +1851,7 @@ private fun ProfileScreen(
         bodyCompositionOpen -> BodyCompositionScreen(
             metrics = metrics,
             units = units,
+            gender = gender,
             onBack = { bodyCompositionOpen = false },
             onAdd = onAdd,
             onOpenHistory = { detailKey = it }
@@ -1867,6 +1877,18 @@ private fun ProfileScreen(
                 }
                 if (page == 0) {
                     item { BodyCompositionEntryCard(metrics, units, onOpen = { bodyCompositionOpen = true }) }
+                    item {
+                        Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth().clickable { showGenderPicker = true }) {
+                            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Пол", fontWeight = FontWeight.Medium)
+                                    Text(gender, color = if (genderMetric == null) Muted else Ink)
+                                    Text("Нужен для корректной интерпретации состава тела", color = Muted, style = MaterialTheme.typography.labelSmall)
+                                }
+                                Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Muted)
+                            }
+                        }
+                    }
                     item { MetricGroupCard("Физические параметры", metrics, listOf("Рост", "Размер ноги"), units, {}) { detailKey = it } }
                     item { MetricGroupCard("Спортивные настройки", metrics, listOf("Максимальный пульс", "FTP"), units, {}) { detailKey = it } }
                 } else {
@@ -1931,6 +1953,24 @@ private fun ProfileScreen(
             }
         }
     }
+    if (showGenderPicker) {
+        AlertDialog(
+            onDismissRequest = { showGenderPicker = false },
+            title = { Text("Пол") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Мужской" to 1.0, "Женский" to 2.0).forEach { (label, value) ->
+                        Row(Modifier.fillMaxWidth().clickable { onGenderChange(value); showGenderPicker = false }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = genderMetric?.value == value, onClick = { onGenderChange(value); showGenderPicker = false })
+                            Spacer(Modifier.width(8.dp))
+                            Text(label)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showGenderPicker = false }) { Text("Закрыть") } }
+        )
+    }
 }
 
 @Composable
@@ -1972,6 +2012,7 @@ private fun BodyMiniMetric(label: String, value: String, modifier: Modifier = Mo
 private fun BodyCompositionScreen(
     metrics: List<ProfileMetricEntity>,
     units: DisplayUnits,
+    gender: String,
     onBack: () -> Unit,
     onAdd: () -> Unit,
     onOpenHistory: (String) -> Unit
@@ -2022,9 +2063,23 @@ private fun BodyCompositionScreen(
                         Text("Системный анализ", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
                         Text(bmiAssessment, color = if (bmi != null && bmi in 18.5..24.9) Green else AccentBlue, fontWeight = FontWeight.Bold)
                         if (bmi != null) Text("ИМТ " + String.format(Locale.getDefault(), "%.1f", bmi) + " — ориентир для взрослых. Он не различает мышечную и жировую ткань и может завышать оценку при развитой мускулатуре.", color = Muted, style = MaterialTheme.typography.bodySmall)
-                        if (fat != null) Text("Жировая масса: " + (fatKg?.let { String.format(Locale.getDefault(), "%.1f кг", it) } ?: "—") + ". Для оценки процента жира нужны пол, возраст и метод измерения: нормы отличаются, поэтому без этих данных приложение не ставит оценку «хорошо/плохо».", color = Muted, style = MaterialTheme.typography.bodySmall)
-                        else Text("Добавь процент жира. Его интерпретация зависит от пола, возраста и метода измерения.", color = Muted, style = MaterialTheme.typography.bodySmall)
-                        if (muscle != null) Text("Мышечная масса: " + String.format(Locale.getDefault(), "%.1f кг", muscle.value) + ". Надёжнее всего оценивать её изменение относительно собственных прошлых измерений; абсолютные значения зависят от алгоритма весов.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                        if (fat != null) {
+                            val fatRange = when (gender) {
+                                "Мужской" -> 10.0..20.0
+                                "Женский" -> 20.0..30.0
+                                else -> null
+                            }
+                            Text("Пол: $gender.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                            val fatAssessment = when {
+                                fatRange == null -> "Укажи пол в профиле, чтобы получить ориентировочную оценку процента жира."
+                                fat.value < fatRange.start -> "Процент жира ниже ориентировочного диапазона."
+                                fat.value <= fatRange.endInclusive -> "Процент жира в ориентировочном диапазоне."
+                                else -> "Процент жира выше ориентировочного диапазона."
+                            }
+                            Text(fatAssessment, color = if (fatRange != null && fat.value in fatRange) Green else AccentBlue, fontWeight = FontWeight.SemiBold)
+                            Text("Жировая масса: " + (fatKg?.let { String.format(Locale.getDefault(), "%.1f кг", it) } ?: "—") + ". Диапазон очень приблизительный для взрослых 20–39 лет; на результат влияют возраст и метод измерения (BIA, DEXA и др.). Это не медицинское заключение.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                        } else Text("Добавь процент жира. Для его ориентировочной оценки укажи пол в профиле.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                        if (muscle != null) Text("Мышечная масса: " + String.format(Locale.getDefault(), "%.1f кг", muscle.value) + ". Для сравнения с нормативами дополнительно нужны пол, рост, возраст и тип анализатора. Пока приложение оценивает динамику относительно твоих предыдущих измерений, а не присваивает абсолютную оценку.", color = Muted, style = MaterialTheme.typography.bodySmall)
                         val deltas = mutableListOf<String>()
                         weightDelta?.let { deltas.add("вес " + (if (it > 0) "+" else "") + String.format(Locale.getDefault(), "%.1f кг", it)) }
                         fatDelta?.let { deltas.add("жир " + (if (it > 0) "+" else "") + String.format(Locale.getDefault(), "%.1f п.п.", it)) }
