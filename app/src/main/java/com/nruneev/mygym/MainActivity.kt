@@ -265,6 +265,7 @@ private fun MyGymApp() {
     val darkTheme = when (themeMode) { ThemeMode.LIGHT -> false; ThemeMode.DARK -> true; ThemeMode.SYSTEM -> systemDark }
     SideEffect { applyPalette(darkTheme) }
     var tab by remember { mutableIntStateOf(0) }
+    var showMoreMenu by remember { mutableStateOf(false) }
     var analyticsPage by remember { mutableIntStateOf(0) }
     var progressMonth by remember { mutableStateOf(YearMonth.now()) }
     var loadMonth by remember { mutableStateOf(YearMonth.now()) }
@@ -434,7 +435,7 @@ private fun MyGymApp() {
     // WorkManager выполняет синхронизацию в фоне. Обновляем метку времени,
     // пока открыт профиль, когда worker завершит запись в SharedPreferences.
     LaunchedEffect(tab, corosConnected) {
-        if (tab == 3 && corosConnected) {
+        if (tab == 4 && corosConnected) {
             while (true) {
                 val stored = context.getSharedPreferences("coros_metrics", Context.MODE_PRIVATE)
                     .getLong("last_sync", 0L)
@@ -475,6 +476,7 @@ private fun MyGymApp() {
     )
     BackHandler(enabled = true) {
         when {
+            showMoreMenu -> showMoreMenu = false
             message != null -> message = null
             showAddWorkout -> showAddWorkout = false
             showAddExercise -> showAddExercise = false
@@ -499,12 +501,12 @@ private fun MyGymApp() {
         CompositionLocalProvider(LocalDisplayUnits provides displayUnits) {
         Scaffold(
             containerColor = Bg,
-            bottomBar = {                NavigationBar(containerColor = Panel, contentColor = Ink) {
+            bottomBar = {
+                NavigationBar(containerColor = Panel, contentColor = Ink) {
                     NavigationBarItem(selected = tab == 0, onClick = { tab = 0; selectedWorkout = null }, icon = { Icon(Icons.Default.Analytics, null) }, label = { Text("Аналитика") })
                     NavigationBarItem(selected = tab == 1, onClick = { tab = 1; selectedWorkout = null }, icon = { Icon(Icons.Default.History, null) }, label = { Text("Тренировки") })
-                    NavigationBarItem(selected = tab == 2, onClick = { tab = 2; selectedWorkout = null }, icon = { Icon(Icons.Default.FitnessCenter, null) }, label = { Text("Упражнения") })
-                    NavigationBarItem(selected = tab == 3, onClick = { tab = 3; selectedWorkout = null }, icon = { Icon(Icons.Default.Person, null) }, label = { Text("Профиль") })
-                    NavigationBarItem(selected = tab == 4, onClick = { tab = 4; selectedWorkout = null }, icon = { Icon(Icons.Default.MoreHoriz, null) }, label = { Text("Ещё") })
+                    NavigationBarItem(selected = tab == 2, onClick = { tab = 2; selectedWorkout = null }, icon = { Icon(Icons.Default.CalendarMonth, null) }, label = { Text("Календарь") })
+                    NavigationBarItem(selected = showMoreMenu || tab >= 3, onClick = { showMoreMenu = true }, icon = { Icon(Icons.Default.MoreHoriz, null) }, label = { Text("Ещё") })
                 }
             }
         ) { padding ->
@@ -513,7 +515,7 @@ private fun MyGymApp() {
                     Column(Modifier.weight(1f)) {
                         Text("RIGEQY", color = AccentRed, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                         Text(
-                            if (selectedWorkout != null) "Тренировка" else listOf("Аналитика", "Тренировки", "Упражнения", "Профиль", "Настройки")[tab],
+                            if (selectedWorkout != null) "Тренировка" else listOf("Аналитика", "Тренировки", "Календарь", "Упражнения", "Профиль", "Настройки")[tab],
                             style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold
                         )
                     }
@@ -525,10 +527,10 @@ private fun MyGymApp() {
                             Icon(Icons.Default.Share, contentDescription = if (analyticsPage == 0) "Экспорт статистики" else "Экспорт прогресса")
                         }
                     }
-                    if (tab == 3) {
+                    if (tab == 4) {
                         IconButton(onClick = { showMetric = true }) { Icon(Icons.Default.Add, contentDescription = "Добавить показатель", tint = AccentBlue) }
                     }
-                    if (tab == 3 && corosConnected) {
+                    if (tab == 4 && corosConnected) {
                         IconButton(onClick = {
                             if (!corosMetricsSyncing) scope.launch {
                                 corosMetricsSyncing = true
@@ -567,7 +569,7 @@ private fun MyGymApp() {
                             else Icon(Icons.Default.Refresh, contentDescription = "Синхронизировать COROS за месяц")
                         }
                     }
-                    if (tab == 2) IconButton(onClick = { showAddExercise = true }) { Icon(Icons.Default.Add, "Добавить упражнение") }
+                    if (tab == 3) IconButton(onClick = { showAddExercise = true }) { Icon(Icons.Default.Add, "Добавить упражнение") }
                     if (selectedWorkout != null) IconButton(onClick = { showWorkoutDeleteConfirm = true }) { Icon(Icons.Default.Delete, "Удалить тренировку", tint = AccentRed) }
                 }
                 when {
@@ -609,8 +611,9 @@ private fun MyGymApp() {
                         }
                     }
                     tab == 1 -> WorkoutsScreen(workouts, filterSport, { filterSport = it }, onOpen = { selectedWorkout = it }, onImport = { importLauncher.launch(arrayOf("application/octet-stream", "application/vnd.ant.fit", "*/*")) }, onAdd = { showAddWorkout = true })
-                    tab == 2 -> ExercisesScreen(exercises, workouts, onAdd = { showAddExercise = true })
-                    tab == 3 -> ProfileScreen(
+                    tab == 2 -> CalendarPlaceholderScreen()
+                    tab == 3 -> ExercisesScreen(exercises, workouts, onAdd = { showAddExercise = true })
+                    tab == 4 -> ProfileScreen(
                         metrics = metrics,
                         corosConnected = corosConnected,
                         syncing = corosMetricsSyncing,
@@ -622,7 +625,7 @@ private fun MyGymApp() {
                             }
                         }
                     )
-                    else -> SettingsScreen(
+                    tab == 5 -> SettingsScreen(
                         units = displayUnits,
                         themeMode = themeMode,
                         onThemeModeChange = { updated ->
@@ -658,6 +661,38 @@ private fun MyGymApp() {
                         onDisconnectCoros = { CorosSyncWorker.cancel(context); CorosAuthManager.disconnect(context); corosConnected = false }
                      )
                 }
+            }
+        }
+    }
+
+    if (showMoreMenu) {
+        ModalBottomSheet(
+            onDismissRequest = { showMoreMenu = false },
+            containerColor = Panel,
+            contentColor = Ink,
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Text("Дополнительные разделы", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 8.dp, bottom = 8.dp))
+                ListItem(
+                    headlineContent = { Text("Упражнения") },
+                    leadingContent = { Icon(Icons.Default.FitnessCenter, null) },
+                    modifier = Modifier.clickable { tab = 3; selectedWorkout = null; showMoreMenu = false },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+                )
+                ListItem(
+                    headlineContent = { Text("Профиль") },
+                    leadingContent = { Icon(Icons.Default.Person, null) },
+                    modifier = Modifier.clickable { tab = 4; selectedWorkout = null; showMoreMenu = false },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+                )
+                ListItem(
+                    headlineContent = { Text("Настройки") },
+                    leadingContent = { Icon(Icons.Default.Settings, null) },
+                    modifier = Modifier.clickable { tab = 5; selectedWorkout = null; showMoreMenu = false },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+                )
+                Spacer(Modifier.height(12.dp))
             }
         }
     }
@@ -706,6 +741,21 @@ private fun MyGymApp() {
         }
 }
 
+
+@Composable
+private fun CalendarPlaceholderScreen() {
+    Column(
+        Modifier.fillMaxSize().padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(56.dp), tint = AccentBlue)
+        Spacer(Modifier.height(16.dp))
+        Text("Календарь", style = MaterialTheme.typography.titleLarge)
+        Spacer(Modifier.height(8.dp))
+        Text("Здесь появятся тренировочные планы и запланированные занятия.", color = Muted, textAlign = TextAlign.Center)
+    }
+}
 
 @Composable
 private fun MonthlyProgressScreen(
