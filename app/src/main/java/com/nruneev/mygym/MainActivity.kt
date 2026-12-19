@@ -256,6 +256,8 @@ private fun MyGymApp() {
     val context = LocalContext.current
     val db = remember { AppDatabase.get(context) }
     val dao = remember { db.workoutDao() }
+    val calendarDao = remember { db.calendarDao() }
+    val calendarEvents by calendarDao.observeEvents().collectAsState(initial = emptyList())
     val workouts by dao.observeWorkouts().collectAsState(initial = emptyList())
     val exercises by dao.observeExercises().collectAsState(initial = emptyList())
     val metrics by dao.observeMetrics().collectAsState(initial = emptyList())
@@ -399,7 +401,7 @@ private fun MyGymApp() {
                         }
                     }
                     val restoredVersion = validationDb.version
-                    require(restoredVersion in 1..2) {
+                    require(restoredVersion in 1..4) {
                         "Неподдерживаемая версия базы данных: $restoredVersion"
                     }
                 } finally {
@@ -612,7 +614,12 @@ private fun MyGymApp() {
                         }
                     }
                     tab == 1 -> WorkoutsScreen(workouts, filterSport, { filterSport = it }, onOpen = { selectedWorkout = it }, onImport = { importLauncher.launch(arrayOf("application/octet-stream", "application/vnd.ant.fit", "*/*")) }, onAdd = { showAddWorkout = true })
-                    tab == 2 -> CalendarPlaceholderScreen()
+                    tab == 2 -> CalendarScreen(
+                        events = calendarEvents,
+                        workouts = workouts,
+                        onSave = { event -> scope.launch { calendarDao.upsertEvent(event); message = "Событие календаря сохранено" } },
+                        onDelete = { id -> scope.launch { calendarDao.deleteEvent(id); message = "Событие удалено" } }
+                    )
                     tab == 3 -> ExercisesScreen(exercises, workouts, onAdd = { showAddExercise = true })
                     tab == 4 -> ProfileScreen(
                         metrics = metrics,
