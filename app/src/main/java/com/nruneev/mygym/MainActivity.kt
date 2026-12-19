@@ -3470,8 +3470,8 @@ private fun RunPaceHeartRateChart(points: List<Pair<Float, Float>>, modifier: Mo
         points.forEach { (heartRate, paceSeconds) -> native.drawCircle(x(heartRate), y(paceSeconds), 2.8.dp.toPx(), dotPaint) }
         val meanX = points.map { it.first.toDouble() }.average()
         val meanY = points.map { it.second.toDouble() }.average()
-        val covariance = points.sumOf { (it.first - meanX) * (it.second - meanY).toDouble() }
-        val variance = points.sumOf { (it.first - meanX).toDouble().let { d -> d * d } }
+        val covariance = points.sumOf { (it.first.toDouble() - meanX) * (it.second.toDouble() - meanY) }
+        val variance = points.sumOf { (it.first.toDouble() - meanX).let { d -> d * d } }
         if (variance > 0.0) {
             val slope = covariance / variance
             val intercept = meanY - slope * meanX
