@@ -8,8 +8,8 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [WorkoutEntity::class, WorkoutSampleEntity::class, ExerciseEntity::class, ExerciseSetEntity::class, ProfileMetricEntity::class, DeletedWorkoutEntity::class],
-    version = 3,
+    entities = [WorkoutEntity::class, WorkoutSampleEntity::class, ExerciseEntity::class, ExerciseSetEntity::class, ProfileMetricEntity::class, DeletedWorkoutEntity::class, CalendarEventEntity::class],
+    version = 4,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -32,10 +32,30 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("""
+                    CREATE TABLE IF NOT EXISTS calendar_events (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        startTime INTEGER NOT NULL,
+                        type TEXT NOT NULL,
+                        sport TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        durationMinutes INTEGER NOT NULL,
+                        notes TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        linkedWorkoutId TEXT
+                    )
+                """.trimIndent())
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_calendar_events_startTime ON calendar_events(startTime)")
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_calendar_events_linkedWorkoutId ON calendar_events(linkedWorkoutId)")
+            }
+        }
+
         @Volatile private var INSTANCE: AppDatabase? = null
         fun get(context: Context): AppDatabase = INSTANCE ?: synchronized(this) {
             INSTANCE ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "mygym.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build().also { INSTANCE = it }
         }
         fun closeInstance() { synchronized(this) { INSTANCE?.close(); INSTANCE = null } }
