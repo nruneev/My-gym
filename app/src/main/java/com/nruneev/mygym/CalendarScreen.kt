@@ -11,6 +11,13 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.DirectionsBike
+import androidx.compose.material.icons.filled.DirectionsRun
+import androidx.compose.material.icons.filled.FitnessCenter
+import androidx.compose.material.icons.filled.Pool
+import androidx.compose.material.icons.filled.SelfImprovement
+import androidx.compose.material.icons.filled.Sports
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -28,12 +35,42 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.UUID
 
+
+private fun calendarSportColor(sport: String): Color = when (sport.lowercase(Locale.ROOT)) {
+    "велосипед", "велоспорт", "cycling" -> Color(0xFF4EA6D8)
+    "бег", "running" -> Color(0xFF72B88A)
+    "плавание", "swimming" -> Color(0xFF55A9C9)
+    "силовая", "strength" -> Color(0xFF48A889)
+    else -> Color(0xFF9A8BC2)
+}
+
+@Composable
+private fun CalendarActivityIcon(sport: String, tint: Color) {
+    val icon = when (sport.lowercase(Locale.ROOT)) {
+        "велосипед", "велоспорт", "cycling" -> Icons.Default.DirectionsBike
+        "бег", "running" -> Icons.Default.DirectionsRun
+        "плавание", "swimming" -> Icons.Default.Pool
+        "силовая", "strength" -> Icons.Default.FitnessCenter
+        "отдых", "rest" -> Icons.Default.SelfImprovement
+        else -> Icons.Default.Sports
+    }
+    Icon(icon, contentDescription = sport, tint = tint, modifier = Modifier.size(26.dp))
+}
+
+@Composable
+private fun CalendarStatusTag(label: String, color: Color) {
+    Surface(color = color.copy(alpha = 0.14f), shape = RoundedCornerShape(50)) {
+        Text(label, Modifier.padding(horizontal = 11.dp, vertical = 6.dp), color = color, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+    }
+}
+
 @Composable
 fun CalendarScreen(
     events: List<CalendarEventEntity>,
     workouts: List<WorkoutEntity>,
     onSave: (CalendarEventEntity) -> Unit,
-    onDelete: (String) -> Unit
+    onDelete: (String) -> Unit,
+    onOpenWorkout: (String) -> Unit
 ) {
     var month by remember { mutableStateOf(YearMonth.now()) }
     var selectedDate by remember { mutableStateOf(LocalDate.now()) }
@@ -88,15 +125,21 @@ fun CalendarScreen(
             items(selectedEvents.size) { index ->
                 val event = selectedEvents[index]
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val isRest = event.type == "REST"
+                    val tint = if (isRest) MaterialTheme.colorScheme.secondary else calendarSportColor(event.sport)
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        CalendarActivityIcon(if (isRest) "Отдых" else event.sport, tint)
                         Column(Modifier.weight(1f)) {
-                            Text(if (event.type == "REST") "Отдых" else event.title.ifBlank { event.sport }, fontWeight = FontWeight.SemiBold)
+                            Text(if (isRest) "Отдых" else event.title.ifBlank { event.sport }, fontWeight = FontWeight.SemiBold)
                             val time = DateTimeFormatter.ofPattern("HH:mm").withZone(zone).format(Instant.ofEpochMilli(event.startTime))
-                            Text(time + if (event.type == "REST") " · День восстановления" else " · " + event.sport + " · " + event.durationMinutes + " мин", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(time + if (isRest) " · День восстановления" else " · " + event.durationMinutes + " минут · " + event.sport, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (event.notes.isNotBlank()) Text(event.notes, style = MaterialTheme.typography.bodySmall)
                         }
-                        IconButton(onClick = { editing = event; showEditor = true }) { Icon(Icons.Default.Edit, "Изменить") }
-                        IconButton(onClick = { onDelete(event.id) }) { Icon(Icons.Default.Delete, "Удалить") }
+                        CalendarStatusTag(if (isRest) "Отдых" else "План", if (isRest) MaterialTheme.colorScheme.secondary else Color(0xFF4C9FE8))
+                        Column {
+                            IconButton(onClick = { editing = event; showEditor = true }) { Icon(Icons.Default.Edit, "Изменить") }
+                            IconButton(onClick = { onDelete(event.id) }) { Icon(Icons.Default.Delete, "Удалить") }
+                        }
                     }
                 }
             }
@@ -104,10 +147,14 @@ fun CalendarScreen(
             items(selectedWorkouts.size) { index ->
                 val workout = selectedWorkouts[index]
                 Card {
-                    Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                        Text(workout.sport, fontWeight = FontWeight.SemiBold)
-                        val time = DateTimeFormatter.ofPattern("HH:mm").withZone(zone).format(Instant.ofEpochMilli(workout.startTime))
-                        Text(time + " · " + (workout.activeSeconds / 60) + " мин", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(Modifier.fillMaxWidth().clickable { onOpenWorkout(workout.id) }.padding(horizontal = 12.dp, vertical = 15.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        CalendarActivityIcon(workout.sport, calendarSportColor(workout.sport))
+                        Column(Modifier.weight(1f)) {
+                            Text(workout.sport, fontWeight = FontWeight.SemiBold)
+                            val time = DateTimeFormatter.ofPattern("HH:mm").withZone(zone).format(Instant.ofEpochMilli(workout.startTime))
+                            Text(time + " · " + (workout.activeSeconds / 60) + " минут", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        CalendarStatusTag("Факт", Color(0xFF20A65A))
                     }
                 }
             }
