@@ -1,7 +1,7 @@
 name: Rigeqy Android build
 on:
   push:
-    branches: [ "main", "release/rigeqy-first-release", "feature/coros-integration", "release/rigeqy-1.0.3", "feature/cycling-training-load" ]
+    branches: [ "main", "release/rigeqy-first-release", "feature/coros-integration", "release/rigeqy-1.0.3", "feature/cycling-training-load", "feature/calendar-google-sync" ]
   workflow_dispatch:
 permissions:
   contents: read
