@@ -567,7 +567,7 @@ private fun MyGymApp() {
                                         notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                                     } else postFtpEstimateNotification(context, value.toInt())
                                 })
-                                4 -> RunAnalyticsScreen(workouts, runMonth, { runMonth = runMonth.minusMonths(1) }, { runMonth = runMonth.plusMonths(1) })
+                                4 -> RunAnalyticsScreen(workouts, allWorkoutSamples, runMonth, { runMonth = runMonth.minusMonths(1) }, { runMonth = runMonth.plusMonths(1) })
                             }
                         }
                     }
@@ -3334,7 +3334,7 @@ private fun BikeAnalyticsScreen(
 
 
 @Composable
-private fun RunAnalyticsScreen(workouts: List<WorkoutEntity>, month: YearMonth, previous: () -> Unit, next: () -> Unit) {
+private fun RunAnalyticsScreen(workouts: List<WorkoutEntity>, samples: List<WorkoutSampleEntity>, month: YearMonth, previous: () -> Unit, next: () -> Unit) {
     val zone = ZoneId.systemDefault()
     val runs = workouts.filter { it.sport == "Бег" }
     val monthRuns = runs.filter { YearMonth.from(Instant.ofEpochMilli(it.startTime).atZone(zone)) == month }
@@ -3346,6 +3346,16 @@ private fun RunAnalyticsScreen(workouts: List<WorkoutEntity>, month: YearMonth, 
     val paceRows = monthRuns.filter { (it.distanceMeters ?: 0.0) > 0 && (it.activeSeconds > 0 || it.durationSeconds > 0) }
     val pace = paceRows.map { (if (it.activeSeconds > 0) it.activeSeconds else it.durationSeconds).toDouble() / ((it.distanceMeters ?: 1.0) / 1000.0) }.average().takeIf { paceRows.isNotEmpty() }
     val hr = monthRuns.mapNotNull { it.avgHeartRate }.takeIf { it.isNotEmpty() }?.average()
+    val runIds = monthRuns.map { it.id }.toSet()
+    val paceHrPoints = samples.asSequence()
+        .filter { it.workoutId in runIds }
+        .mapNotNull { sample ->
+            val heartRate = sample.heartRate
+            val speed = sample.speedMetersPerSecond
+            if (heartRate == null || speed == null || heartRate !in 70..220 || speed !in 1.0..7.5) null
+            else (heartRate.toFloat() to (1000.0 / speed).toFloat())
+        }
+        .toList()
     val title = month.format(DateTimeFormatter.ofPattern("LLLL yyyy", Locale("ru"))).replaceFirstChar { it.uppercase(Locale("ru")) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
@@ -3369,11 +3379,28 @@ private fun RunAnalyticsScreen(workouts: List<WorkoutEntity>, month: YearMonth, 
                 HorizontalDivider(color = Muted.copy(alpha = 0.18f)); Text("Баланс нагрузки · TSB", fontWeight = FontWeight.SemiBold); CyclingLoadLegend(Green, "Баланс"); CyclingLoadChart(monthLoad, true, Modifier.fillMaxWidth().height(120.dp))
             }
         } } }
-        item { Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Темп и пульс", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-            Text(pace?.let { String.format(Locale.getDefault(), "%d:%02d /км", it.toInt()/60, it.toInt()%60) } ?: "Нет данных о темпе", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineSmall)
-            Text(hr?.let { "Средний пульс: " + it.toInt() + " уд/мин" } ?: "Нет данных о пульсе", color = Muted, style = MaterialTheme.typography.bodySmall)
-            Text("Показатели рассчитаны по пробежкам выбранного месяца. Детальные графики по секундам и зоны добавим на следующем этапе после проверки структуры FIT/COROS.", color = Muted, style = MaterialTheme.typography.bodySmall)
+        item { Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Темп / Пульс", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+            if (paceHrPoints.size >= 3) {
+                RunPaceHeartRateChart(paceHrPoints, Modifier.fillMaxWidth().height(220.dp))
+                Text("Каждая точка — отдельный замер во время пробежки. По горизонтали показан пульс, по вертикали — темп в мин/км. Чем выше точка, тем быстрее темп.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                val meanHr = paceHrPoints.map { it.first }.average()
+                val meanPace = paceHrPoints.map { it.second }.average()
+                val covariance = paceHrPoints.sumOf { (it.first - meanHr) * (it.second - meanPace).toDouble() }
+                val variance = paceHrPoints.sumOf { (it.first - meanHr).toDouble().let { d -> d * d } }
+                val slope = if (variance > 0.0) covariance / variance else 0.0
+                val interpretation = when {
+                    slope < -0.8 -> "В этой выборке более высокий пульс обычно сопровождается более быстрым темпом. Это ожидаемо при росте интенсивности."
+                    slope > 0.8 -> "В этой выборке более высокий пульс чаще сопровождается более медленным темпом. На это могут влиять подъёмы, жара, усталость или условия пробежек."
+                    else -> "Явная линейная связь между пульсом и темпом выражена слабо. На результат влияют рельеф, погода, усталость и тип тренировки."
+                }
+                Text("Трактовка графика", fontWeight = FontWeight.SemiBold)
+                Text(interpretation, color = Muted, style = MaterialTheme.typography.bodySmall)
+                Text("Сравнивай точки в похожих условиях: если при том же темпе пульс со временем становится ниже, это может говорить об улучшении аэробной эффективности. График описывает корреляцию, а не доказывает причинную связь.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                Text("Точек: ${paceHrPoints.size}", color = Muted, style = MaterialTheme.typography.labelSmall)
+            } else {
+                Text("Пока недостаточно данных для графика. Нужны как минимум три замера, в которых одновременно записаны пульс и скорость из FIT/COROS.", color = Muted, style = MaterialTheme.typography.bodySmall)
+            }
         } } }
         item {
             val weeklyDistance = monthRuns.groupBy { (Instant.ofEpochMilli(it.startTime).atZone(zone).dayOfMonth - 1) / 7 }
@@ -3404,6 +3431,58 @@ private fun RunAnalyticsScreen(workouts: List<WorkoutEntity>, month: YearMonth, 
         }
     }
 }
+@Composable
+private fun RunPaceHeartRateChart(points: List<Pair<Float, Float>>, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        if (points.isEmpty()) return@Canvas
+        val left = 42.dp.toPx()
+        val right = 12.dp.toPx()
+        val top = 12.dp.toPx()
+        val bottom = 30.dp.toPx()
+        val plotWidth = (size.width - left - right).coerceAtLeast(1f)
+        val plotHeight = (size.height - top - bottom).coerceAtLeast(1f)
+        val minHr = (kotlin.math.floor((points.minOf { it.first } / 5f).toInt()) * 5f - 5f).coerceAtLeast(70f)
+        val maxHr = (kotlin.math.ceil((points.maxOf { it.first } / 5f).toInt()) * 5f + 5f).coerceAtMost(220f)
+        val minPace = (kotlin.math.floor((points.minOf { it.second } / 30f).toInt()) * 30f - 30f).coerceAtLeast(180f)
+        val maxPace = (kotlin.math.ceil((points.maxOf { it.second } / 30f).toInt()) * 30f + 30f).coerceAtMost(900f)
+        if (maxHr <= minHr || maxPace <= minPace) return@Canvas
+        fun x(hr: Float) = left + (hr - minHr) / (maxHr - minHr) * plotWidth
+        fun y(pace: Float) = top + (pace - minPace) / (maxPace - minPace) * plotHeight
+        val native = drawContext.canvas.nativeCanvas
+        val textPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.rgb(145, 151, 145); textSize = 10.dp.toPx(); textAlign = android.graphics.Paint.Align.CENTER }
+        val gridPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.argb(45, 145, 151, 145); strokeWidth = 1.dp.toPx() }
+        for (i in 0..3) {
+            val yy = top + plotHeight * i / 3f
+            drawLine(Color.Gray.copy(alpha = 0.18f), Offset(left, yy), Offset(left + plotWidth, yy), 1.dp.toPx())
+            val paceValue = minPace + (maxPace - minPace) * i / 3f
+            val total = paceValue.toInt()
+            val label = "${total / 60}:${(total % 60).toString().padStart(2, '0')}"
+            textPaint.textAlign = android.graphics.Paint.Align.RIGHT
+            native.drawText(label, left - 7.dp.toPx(), yy + 4.dp.toPx(), textPaint)
+        }
+        for (i in 0..3) {
+            val xx = left + plotWidth * i / 3f
+            native.drawLine(xx, top, xx, top + plotHeight, gridPaint)
+            textPaint.textAlign = android.graphics.Paint.Align.CENTER
+            native.drawText((minHr + (maxHr - minHr) * i / 3f).toInt().toString(), xx, size.height - 8.dp.toPx(), textPaint)
+        }
+        val dotPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.rgb(151, 91, 220); style = android.graphics.Paint.Style.FILL; alpha = 205 }
+        points.forEach { (heartRate, paceSeconds) -> native.drawCircle(x(heartRate), y(paceSeconds), 2.8.dp.toPx(), dotPaint) }
+        val meanX = points.map { it.first.toDouble() }.average()
+        val meanY = points.map { it.second.toDouble() }.average()
+        val covariance = points.sumOf { (it.first - meanX) * (it.second - meanY).toDouble() }
+        val variance = points.sumOf { (it.first - meanX).toDouble().let { d -> d * d } }
+        if (variance > 0.0) {
+            val slope = covariance / variance
+            val intercept = meanY - slope * meanX
+            val startHr = minHr.toDouble()
+            val endHr = maxHr.toDouble()
+            val linePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.rgb(151, 91, 220); strokeWidth = 2.dp.toPx(); style = android.graphics.Paint.Style.STROKE }
+            native.drawLine(x(startHr.toFloat()), y((intercept + slope * startHr).toFloat()), x(endHr.toFloat()), y((intercept + slope * endHr).toFloat()), linePaint)
+        }
+    }
+}
+
 @Composable
 private fun CyclingTrainingLoadSection(
     workouts: List<WorkoutEntity>,
