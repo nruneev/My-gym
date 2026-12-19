@@ -1827,6 +1827,7 @@ private fun ProfileScreen(
     var page by remember { mutableIntStateOf(0) }
     var category by remember { mutableStateOf("Сводка") }
     var detailKey by remember { mutableStateOf<String?>(null) }
+    var bodyCompositionOpen by remember { mutableStateOf(false) }
     val groups = listOf(
         "Сердце" to listOf("Пульс в покое", "Средний пульс за день", "Максимальный пульс за день", "HRV", "Пороговый пульс", "Максимальный пульс"),
         "Сон и восстановление" to listOf("Продолжительность сна", "Оценка сна", "Глубокий сон", "Лёгкий сон", "REM-сон", "Стресс"),
@@ -1834,96 +1835,303 @@ private fun ProfileScreen(
         "Велосипед" to listOf("Мощность 1 мин", "Мощность 5 мин", "Мощность 10 мин", "Мощность 20 мин", "Мощность 30 мин", "Мощность 60 мин", "FTP")
     )
     val kpis = listOf("Пульс в покое", "Продолжительность сна", "HRV", "VO₂max")
-    if (detailKey != null) {
-        MetricHistoryScreen(
+    when {
+        bodyCompositionOpen -> BodyCompositionScreen(
+            metrics = metrics,
+            units = units,
+            onBack = { bodyCompositionOpen = false },
+            onAdd = onAdd,
+            onOpenHistory = { detailKey = it }
+        )
+        detailKey != null -> MetricHistoryScreen(
             key = detailKey!!,
             history = metrics.filter { it.metricKey == detailKey }.sortedBy { it.effectiveAt },
             units = units,
             onBack = { detailKey = null }
         )
-    } else {
-        val selectedGroups = if (category == "Сводка") groups else groups.filter { it.first == category }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item {
-                Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(24.dp)).padding(4.dp)) {
-                    listOf("Профиль", "Показатели").forEachIndexed { index, label ->
-                        Box(Modifier.weight(1f).background(if (page == index) AccentBlue.copy(alpha = 0.30f) else Color.Transparent, RoundedCornerShape(20.dp))
-                            .clickable { page = index }.padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
-                            Text(label, fontWeight = if (page == index) FontWeight.Bold else FontWeight.Medium)
-                        }
-                    }
-                }
-            }
-            if (page == 0) {
-                item { MetricGroupCard("Параметры тела", metrics, listOf("Рост", "Вес", "Процент жира", "Мышечная масса", "Размер ноги"), units, onAdd) { detailKey = it } }
-                item { MetricGroupCard("Спортивные настройки", metrics, listOf("Максимальный пульс", "FTP"), units, onAdd) { detailKey = it } }
-            } else {
+        else -> {
+            val selectedGroups = if (category == "Сводка") groups else groups.filter { it.first == category }
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item {
-                    Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.size(9.dp).background(if (corosConnected) Green else AccentRed, RoundedCornerShape(50)))
-                                Spacer(Modifier.width(8.dp))
-                                Text(if (corosConnected) "COROS подключён" else "COROS не подключён", fontWeight = FontWeight.SemiBold)
-                                if (syncing) { Spacer(Modifier.weight(1f)); CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) }
+                    Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(24.dp)).padding(4.dp)) {
+                        listOf("Профиль", "Показатели").forEachIndexed { index, label ->
+                            Box(Modifier.weight(1f).background(if (page == index) AccentBlue.copy(alpha = 0.30f) else Color.Transparent, RoundedCornerShape(20.dp))
+                                .clickable { page = index }.padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
+                                Text(label, fontWeight = if (page == index) FontWeight.Bold else FontWeight.Medium)
                             }
-                            Text(if (corosConnected) "История показателей сохраняется на устройстве. COROS предоставляет новые данные за последние 30 дней." else "Подключи COROS в разделе «Ещё» → «Настройки».", color = Muted, style = MaterialTheme.typography.bodySmall)
-                            if (lastSync > 0) Text("Последняя синхронизация: " + DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(lastSync)), color = Muted, style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 }
-                item {
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        kpis.forEach { key -> DashboardKpiCard(key, metrics.filter { it.metricKey == key }.sortedBy { it.effectiveAt }, units) }
-                    }
-                }
-                item {
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                        (listOf("Сводка") + groups.map { it.first }).forEach { label ->
-                            FilterChip(selected = category == label, onClick = { category = label }, label = { Text(label) })
-                        }
-                    }
-                }
-                selectedGroups.forEach { (group, keys) ->
+                if (page == 0) {
+                    item { BodyCompositionEntryCard(metrics, units, onOpen = { bodyCompositionOpen = true }) }
+                    item { MetricGroupCard("Физические параметры", metrics, listOf("Рост", "Размер ноги"), units, onAdd) { detailKey = it } }
+                    item { MetricGroupCard("Спортивные настройки", metrics, listOf("Максимальный пульс", "FTP"), units, onAdd) { detailKey = it } }
+                } else {
                     item {
-                        val available = keys.mapNotNull { key -> key to metrics.filter { it.metricKey == key }.sortedBy { it.effectiveAt } }.filter { it.second.isNotEmpty() }
                         Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(group, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                                if (available.isEmpty()) {
-                                    Text("Пока нет сохранённых данных для этой категории.", color = Muted, style = MaterialTheme.typography.bodySmall)
-                                } else {
-                                    val featured = when (group) {
-                                        "Сердце" -> listOf("Пульс в покое", "Средний пульс за день", "Максимальный пульс за день")
-                                        "Сон и восстановление" -> listOf("Продолжительность сна", "Оценка сна", "Глубокий сон")
-                                        "Бег" -> listOf("VO₂max", "Уровень бега", "Пороговый темп")
-                                        else -> listOf("Мощность 5 мин", "Мощность 20 мин", "Мощность 60 мин")
-                                    }
-                                    val summary = featured.mapNotNull { key -> available.firstOrNull { it.first == key } }
-                                    if (summary.isNotEmpty()) {
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.size(9.dp).background(if (corosConnected) Green else AccentRed, RoundedCornerShape(50)))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(if (corosConnected) "COROS подключён" else "COROS не подключён", fontWeight = FontWeight.SemiBold)
+                                    if (syncing) { Spacer(Modifier.weight(1f)); CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) }
+                                }
+                                Text(if (corosConnected) "История показателей сохраняется на устройстве. COROS предоставляет новые данные за последние 30 дней." else "Подключи COROS в разделе «Ещё» → «Настройки».", color = Muted, style = MaterialTheme.typography.bodySmall)
+                                if (lastSync > 0) Text("Последняя синхронизация: " + DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(lastSync)), color = Muted, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                    item {
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            kpis.forEach { key -> DashboardKpiCard(key, metrics.filter { it.metricKey == key }.sortedBy { it.effectiveAt }, units) }
+                        }
+                    }
+                    item {
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                            (listOf("Сводка") + groups.map { it.first }).forEach { label ->
+                                FilterChip(selected = category == label, onClick = { category = label }, label = { Text(label) })
+                            }
+                        }
+                    }
+                    selectedGroups.forEach { (group, keys) ->
+                        item {
+                            val available = keys.mapNotNull { key -> key to metrics.filter { it.metricKey == key }.sortedBy { it.effectiveAt } }.filter { it.second.isNotEmpty() }
+                            Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(group, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                                    if (available.isEmpty()) Text("Пока нет сохранённых данных для этой категории.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                                    else {
+                                        val featured = when (group) {
+                                            "Сердце" -> listOf("Пульс в покое", "Средний пульс за день", "Максимальный пульс за день")
+                                            "Сон и восстановление" -> listOf("Продолжительность сна", "Оценка сна", "Глубокий сон")
+                                            "Бег" -> listOf("VO₂max", "Уровень бега", "Пороговый темп")
+                                            else -> listOf("Мощность 5 мин", "Мощность 20 мин", "Мощность 60 мин")
+                                        }
+                                        val summary = featured.mapNotNull { key -> available.firstOrNull { it.first == key } }
+                                        if (summary.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                             summary.forEach { (key, history) ->
                                                 Column(Modifier.weight(1f)) {
                                                     Text(key, color = Muted, style = MaterialTheme.typography.labelSmall, maxLines = 2, minLines = 2)
                                                     Text(metricDisplayValue(key, history.last(), units), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                                                    val delta = if (history.size > 1) history.last().value - history[history.lastIndex - 1].value else null
-                                                    if (delta != null) {
-                                                        val (arrow, improved, unchanged) = metricTrend(delta, key)
-                                                        Text("$arrow ${String.format(Locale.getDefault(), "%.1f", kotlin.math.abs(delta))}", color = if (unchanged) Muted else if (improved) Green else AccentRed, style = MaterialTheme.typography.labelSmall)
-                                                    }
                                                 }
                                             }
                                         }
+                                        available.forEach { (key, history) -> MetricValueRow(key, history, units, onOpenDetails = { detailKey = it }) }
                                     }
-                                    available.forEach { (key, history) -> MetricValueRow(key, history, units, onOpenDetails = { detailKey = it }) }
+                                }
+                            }
+                        }
+                    }
+                    item { Text("История COROS и ручные измерения хранятся вместе. Повторная синхронизация обновляет совпадающие точки, не удаляя прошлые.", color = Muted, style = MaterialTheme.typography.bodySmall) }
+                    item { OutlinedButton(onClick = onAdd, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Add, null); Text("Добавить показатель") } }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BodyCompositionEntryCard(metrics: List<ProfileMetricEntity>, units: DisplayUnits, onOpen: () -> Unit) {
+    val latest = { key: String -> metrics.filter { it.metricKey == key }.maxByOrNull { it.effectiveAt } }
+    val weight = latest("Вес")
+    val fat = latest("Процент жира")
+    val muscle = latest("Мышечная масса")
+    val height = latest("Рост")?.value
+    val bmi = if (weight != null && height != null && height > 0.0) weight.value / (height / 100.0).let { it * it } else null
+    Card(Modifier.fillMaxWidth().clickable(onClick = onOpen), colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(24.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Состав тела", modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                Text("Открыть ›", color = AccentPurple, fontWeight = FontWeight.SemiBold)
+            }
+            Text("Вес, ИМТ, процент жира и мышечная масса", color = Muted, style = MaterialTheme.typography.bodySmall)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BodyMiniMetric("Вес", weight?.let { metricDisplayValue("Вес", it, units) } ?: "—", Modifier.weight(1f))
+                BodyMiniMetric("ИМТ", bmi?.let { String.format(Locale.getDefault(), "%.1f", it) } ?: "—", Modifier.weight(1f))
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BodyMiniMetric("% жира", fat?.let { String.format(Locale.getDefault(), "%.1f %%", it.value) } ?: "—", Modifier.weight(1f))
+                BodyMiniMetric("Мышцы", muscle?.let { String.format(Locale.getDefault(), "%.1f кг", it.value) } ?: "—", Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun BodyMiniMetric(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(modifier.background(Bg.copy(alpha = 0.55f), RoundedCornerShape(16.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, color = Muted, style = MaterialTheme.typography.labelSmall)
+        Text(value, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+    }
+}
+
+@Composable
+private fun BodyCompositionScreen(
+    metrics: List<ProfileMetricEntity>,
+    units: DisplayUnits,
+    onBack: () -> Unit,
+    onAdd: () -> Unit,
+    onOpenHistory: (String) -> Unit
+) {
+    var section by remember { mutableStateOf("Обзор") }
+    var period by remember { mutableIntStateOf(90) }
+    val keys = listOf("Вес", "Процент жира", "Мышечная масса")
+    val histories = keys.associateWith { key ->
+        val all = metrics.filter { it.metricKey == key }.sortedBy { it.effectiveAt }
+        if (period == 0) all else all.filter { it.effectiveAt >= System.currentTimeMillis() - period.toLong() * 86400000L }
+    }
+    val latest = { key: String -> metrics.filter { it.metricKey == key }.maxByOrNull { it.effectiveAt } }
+    val weight = latest("Вес")
+    val fat = latest("Процент жира")
+    val muscle = latest("Мышечная масса")
+    val height = latest("Рост")?.value
+    val bmi = if (weight != null && height != null && height > 0.0) weight.value / (height / 100.0).let { it * it } else null
+    val fatKg = if (weight != null && fat != null) weight.value * fat.value / 100.0 else null
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null); Text("Назад") }
+            Spacer(Modifier.weight(1f))
+            IconButton(onClick = onAdd) { Icon(Icons.Default.Add, "Добавить измерение", tint = AccentPurple) }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).background(Panel, RoundedCornerShape(22.dp)).horizontalScroll(rememberScrollState()).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            listOf("Обзор", "Графики", "История", "Анализ").forEach { label ->
+                Box(Modifier.background(if (section == label) AccentPurple.copy(alpha = 0.28f) else Color.Transparent, RoundedCornerShape(18.dp)).clickable { section = label }.padding(horizontal = 13.dp, vertical = 10.dp)) {
+                    Text(label, fontWeight = if (section == label) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
+                }
+            }
+        }
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (section == "Обзор") {
+                item {
+                    Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Текущие показатели", modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                                Text(weight?.let { DateTimeFormatter.ofPattern("dd MMM yyyy", Locale("ru")).withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(it.effectiveAt)) } ?: "Нет измерений", color = Muted, style = MaterialTheme.typography.labelSmall)
+                            }
+                            BodyValueRow("Вес", weight?.let { metricDisplayValue("Вес", it, units) } ?: "—")
+                            BodyValueRow("ИМТ", bmi?.let { String.format(Locale.getDefault(), "%.1f", it) + if (it in 18.5..24.9) " · Норма" else "" } ?: "Добавь рост и вес")
+                            BodyValueRow("Процент жира", fat?.let { String.format(Locale.getDefault(), "%.1f %%", it.value) } ?: "—")
+                            BodyValueRow("Мышечная масса", muscle?.let { String.format(Locale.getDefault(), "%.1f кг", it.value) } ?: "—")
+                            BodyValueRow("Жировая масса", fatKg?.let { String.format(Locale.getDefault(), "%.1f кг", it) } ?: "Нужны вес и процент жира")
+                        }
+                    }
+                }
+                item { BodyTrendCard(histories, units, period, { period = it }, onOpenHistory) }
+            } else if (section == "Графики") {
+                item {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(30 to "1 мес", 90 to "3 мес", 365 to "1 год", 0 to "Всё").forEach { (days, label) ->
+                            FilterChip(selected = period == days, onClick = { period = days }, label = { Text(label) })
+                        }
+                    }
+                }
+                keys.forEach { key ->
+                    item {
+                        val history = histories[key].orEmpty()
+                        Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(key, fontWeight = FontWeight.Bold)
+                                if (history.isEmpty()) Text("Нет измерений за этот период", color = Muted)
+                                else {
+                                    Text(metricDisplayValue(key, history.last(), units), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                                    MetricHistoryChart(history)
                                 }
                             }
                         }
                     }
                 }
-                item { Text("История COROS и ручные измерения хранятся вместе. Повторная синхронизация обновляет совпадающие точки, не удаляя прошлые.", color = Muted, style = MaterialTheme.typography.bodySmall) }
-                item { OutlinedButton(onClick = onAdd, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Add, null); Text("Добавить показатель") } }
+            } else if (section == "История") {
+                item {
+                    Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("История измерений", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                            val all = metrics.filter { it.metricKey in keys }.sortedByDescending { it.effectiveAt }
+                            if (all.isEmpty()) Text("Пока нет измерений. Добавь первое с помощью кнопки +.", color = Muted)
+                            all.forEach { point ->
+                                Row(Modifier.fillMaxWidth().clickable { onOpenHistory(point.metricKey) }.padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(point.metricKey, fontWeight = FontWeight.Medium)
+                                        Text(DateTimeFormatter.ofPattern("dd.MM.yyyy").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(point.effectiveAt)), color = Muted, style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    Text(formatMetricNumber(point.value, point.unit), fontWeight = FontWeight.SemiBold)
+                                }
+                                HorizontalDivider(color = Muted.copy(alpha = 0.14f))
+                            }
+                        }
+                    }
+                }
+            } else {
+                item {
+                    Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("Изменения состава тела", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                            BodyAnalysisLine("Вес", histories["Вес"].orEmpty())
+                            BodyAnalysisLine("Процент жира", histories["Процент жира"].orEmpty())
+                            BodyAnalysisLine("Мышечная масса", histories["Мышечная масса"].orEmpty())
+                            Text("ИМТ рассчитывается по последним значениям роста и веса. Это ориентир, а не самостоятельная оценка физической формы: при развитой мускулатуре он может быть завышен.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
             }
+            item { OutlinedButton(onClick = onAdd, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Add, null); Text("Добавить измерение") } }
+        }
+    }
+}
+
+@Composable
+private fun BodyValueRow(label: String, value: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, modifier = Modifier.weight(1f), color = Muted)
+        Text(value, fontWeight = FontWeight.SemiBold)
+    }
+    HorizontalDivider(color = Muted.copy(alpha = 0.14f))
+}
+
+@Composable
+private fun BodyTrendCard(
+    histories: Map<String, List<ProfileMetricEntity>>,
+    units: DisplayUnits,
+    period: Int,
+    onPeriod: (Int) -> Unit,
+    onOpenHistory: (String) -> Unit
+) {
+    Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Динамика", modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                listOf(30 to "1 мес", 90 to "3 мес", 365 to "1 год", 0 to "Всё").forEach { (days, label) ->
+                    TextButton(onClick = { onPeriod(days) }, contentPadding = PaddingValues(horizontal = 5.dp)) {
+                        Text(label, color = if (period == days) AccentPurple else Muted, fontWeight = if (period == days) FontWeight.Bold else FontWeight.Normal)
+                    }
+                }
+            }
+            listOf("Вес", "Процент жира", "Мышечная масса").forEach { key ->
+                val history = histories[key].orEmpty()
+                Row(Modifier.fillMaxWidth().clickable { onOpenHistory(key) }, verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(key, color = Muted, style = MaterialTheme.typography.labelSmall)
+                        Text(history.lastOrNull()?.let { metricDisplayValue(key, it, units) } ?: "Нет данных", fontWeight = FontWeight.Bold)
+                    }
+                    Text("История ›", color = AccentPurple, style = MaterialTheme.typography.labelSmall)
+                }
+                if (history.isNotEmpty()) MetricHistoryChart(history)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BodyAnalysisLine(label: String, history: List<ProfileMetricEntity>) {
+    val first = history.firstOrNull()
+    val last = history.lastOrNull()
+    val delta = if (first != null && last != null && history.size > 1) last.value - first.value else null
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, modifier = Modifier.weight(1f))
+        Text(last?.let { formatMetricNumber(it.value, it.unit) } ?: "Нет данных", fontWeight = FontWeight.SemiBold)
+        if (delta != null) {
+            Spacer(Modifier.width(8.dp))
+            Text((if (delta > 0) "+" else "") + String.format(Locale.getDefault(), "%.1f", delta), color = if ((label == "Мышечная масса" && delta > 0) || (label != "Мышечная масса" && delta < 0)) Green else Muted, style = MaterialTheme.typography.labelSmall)
         }
     }
 }
