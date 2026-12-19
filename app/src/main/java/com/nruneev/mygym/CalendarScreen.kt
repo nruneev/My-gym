@@ -46,7 +46,7 @@ fun CalendarScreen(
         val count = ((offset + month.lengthOfMonth() + 6) / 7) * 7
         (0 until count).map { first.minusDays(offset.toLong()).plusDays(it.toLong()) }
     }
-    val selectedEvents = events.filter { Instant.ofEpochMilli(it.startTime).atZone(zone).toLocalDate() == selectedDate }.sortedBy { it.startTime }
+    val selectedEvents = events.filter { it.linkedWorkoutId == null && Instant.ofEpochMilli(it.startTime).atZone(zone).toLocalDate() == selectedDate }.sortedBy { it.startTime }
     val selectedWorkouts = workouts.filter { Instant.ofEpochMilli(it.startTime).atZone(zone).toLocalDate() == selectedDate }.sortedBy { it.startTime }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
