@@ -3333,6 +3333,47 @@ private fun BikeAnalyticsScreen(
 }
 
 
+private const val MAX_RUN_PACE_HR_POINTS = 2_000
+
+private fun samplePaceHeartRatePoints(samples: List<WorkoutSampleEntity>): List<Pair<Float, Float>> {
+    val valid = samples.map { sample ->
+        sample.heartRate!!.toFloat() to (1000.0 / sample.speedMetersPerSecond!!).toFloat()
+    }
+    if (valid.size <= MAX_RUN_PACE_HR_POINTS) return valid
+
+    val groups = samples.groupBy { it.workoutId }
+        .mapValues { (_, rows) -> rows.sortedBy { it.timestamp } }
+    val total = groups.values.sumOf { it.size }.toDouble()
+    val quotas = groups.mapValues { (_, rows) ->
+        (rows.size * MAX_RUN_PACE_HR_POINTS / total).toInt()
+    }.toMutableMap()
+    var remaining = MAX_RUN_PACE_HR_POINTS - quotas.values.sum()
+    groups.entries
+        .sortedByDescending { (_, rows) ->
+            rows.size * MAX_RUN_PACE_HR_POINTS / total -
+                (rows.size * MAX_RUN_PACE_HR_POINTS / total).toInt()
+        }
+        .forEach { (id, rows) ->
+            if (remaining > 0 && quotas[id]!! < rows.size) {
+                quotas[id] = quotas[id]!! + 1
+                remaining--
+            }
+        }
+
+    return groups.flatMap { (id, rows) ->
+        val quota = quotas[id] ?: 0
+        when {
+            quota <= 0 -> emptyList()
+            quota >= rows.size -> rows.map { it.heartRate!!.toFloat() to (1000.0 / it.speedMetersPerSecond!!).toFloat() }
+            quota == 1 -> listOf(rows[rows.size / 2].let { it.heartRate!!.toFloat() to (1000.0 / it.speedMetersPerSecond!!).toFloat() })
+            else -> (0 until quota).map { index ->
+                val sourceIndex = (index.toDouble() * (rows.size - 1) / (quota - 1)).toInt()
+                rows[sourceIndex].let { it.heartRate!!.toFloat() to (1000.0 / it.speedMetersPerSecond!!).toFloat() }
+            }
+        }
+    }
+}
+
 @Composable
 private fun RunAnalyticsScreen(workouts: List<WorkoutEntity>, samples: List<WorkoutSampleEntity>, month: YearMonth, previous: () -> Unit, next: () -> Unit) {
     val zone = ZoneId.systemDefault()
@@ -3347,15 +3388,17 @@ private fun RunAnalyticsScreen(workouts: List<WorkoutEntity>, samples: List<Work
     val pace = paceRows.map { (if (it.activeSeconds > 0) it.activeSeconds else it.durationSeconds).toDouble() / ((it.distanceMeters ?: 1.0) / 1000.0) }.average().takeIf { paceRows.isNotEmpty() }
     val hr = monthRuns.mapNotNull { it.avgHeartRate }.takeIf { it.isNotEmpty() }?.average()
     val runIds = monthRuns.map { it.id }.toSet()
-    val paceHrPoints = samples.asSequence()
+    val validPaceHrSamples = samples.asSequence()
         .filter { it.workoutId in runIds }
-        .mapNotNull { sample ->
+        .filter { sample ->
             val heartRate = sample.heartRate
             val speed = sample.speedMetersPerSecond
-            if (heartRate == null || speed == null || heartRate !in 70..220 || speed !in 1.0..7.5) null
-            else (heartRate.toFloat() to (1000.0 / speed).toFloat())
+            heartRate != null && speed != null && heartRate in 70..220 && speed in 1.0..7.5
         }
         .toList()
+    val paceHrPoints = remember(validPaceHrSamples) {
+        samplePaceHeartRatePoints(validPaceHrSamples)
+    }
     val title = month.format(DateTimeFormatter.ofPattern("LLLL yyyy", Locale("ru"))).replaceFirstChar { it.uppercase(Locale("ru")) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
@@ -3397,7 +3440,7 @@ private fun RunAnalyticsScreen(workouts: List<WorkoutEntity>, samples: List<Work
                 Text("Трактовка графика", fontWeight = FontWeight.SemiBold)
                 Text(interpretation, color = Muted, style = MaterialTheme.typography.bodySmall)
                 Text("Сравнивай точки в похожих условиях: если при том же темпе пульс со временем становится ниже, это может говорить об улучшении аэробной эффективности. График описывает корреляцию, а не доказывает причинную связь.", color = Muted, style = MaterialTheme.typography.bodySmall)
-                Text("Точек: ${paceHrPoints.size}", color = Muted, style = MaterialTheme.typography.labelSmall)
+                Text(if (validPaceHrSamples.size > MAX_RUN_PACE_HR_POINTS) "Показано ${paceHrPoints.size} из ${validPaceHrSamples.size} точек" else "Точек: ${paceHrPoints.size}", color = Muted, style = MaterialTheme.typography.labelSmall)
             } else {
                 Text("Пока недостаточно данных для графика. Нужны как минимум три замера, в которых одновременно записаны пульс и скорость из FIT/COROS.", color = Muted, style = MaterialTheme.typography.bodySmall)
             }
