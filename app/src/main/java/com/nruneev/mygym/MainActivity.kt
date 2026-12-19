@@ -2096,12 +2096,15 @@ private fun BodyCompositionScreen(
                         Text("Системный анализ", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
                         Text(bmiAssessment, color = if (bmi != null && bmi in 18.5..24.9) Green else AccentBlue, fontWeight = FontWeight.Bold)
                         Text("Тип телосложения", color = Muted, style = MaterialTheme.typography.labelMedium)
-                        Text(bodyType ?: "Недостаточно данных", color = AccentBlue, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                        Text(bodyTypeExplanation, color = Muted, style = MaterialTheme.typography.bodySmall)
-                        Text("Это описательная оценка по сочетанию ИМТ и процента жира, а не медицинская классификация или определение генетического соматотипа.", color = Muted, style = MaterialTheme.typography.bodySmall)
-                        if (bmi != null) Text("ИМТ " + String.format(Locale.getDefault(), "%.1f", bmi) + " — ориентир для взрослых. Он не различает мышечную и жировую ткань и может завышать оценку при развитой мускулатуре.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                        Text(bodyType ?: "Недостаточно данных", color = AccentBlue, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                        Text(bodyTypeExplanation, color = Ink.copy(alpha = 0.82f), style = MaterialTheme.typography.bodyMedium)
+                        Text("Описательная оценка по ИМТ и проценту жира, не медицинская классификация и не генетический соматотип.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                        if (bmi != null) Text("ИМТ " + String.format(Locale.getDefault(), "%.1f", bmi) + " — ориентир для взрослых. Он не различает мышечную и жировую ткань и может завышать оценку при развитой мускулатуре.", color = Ink.copy(alpha = 0.82f), style = MaterialTheme.typography.bodyMedium)
                         if (fat != null) {
-                            Text("Норма жира для профиля: " + gender + ", " + (age?.let { "$it лет" } ?: "возраст не указан") + ".", color = Muted, style = MaterialTheme.typography.bodySmall)
+                            Spacer(Modifier.height(4.dp))
+                            Text("Жировая масса", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                            Text((fatKg?.let { String.format(Locale.getDefault(), "%.1f кг", it) } ?: "—") + " · " + String.format(Locale.getDefault(), "%.1f %%", fat.value) + " от веса", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                            Text("Ориентир для профиля: $gender, " + (age?.let { "$it лет" } ?: "возраст не указан") + ".", color = Ink.copy(alpha = 0.82f), style = MaterialTheme.typography.bodyMedium)
                             if (fatReference != null) {
                                 val status = when {
                                     fat.value < fatReference.start -> "Ниже ориентировочного диапазона"
@@ -2109,22 +2112,22 @@ private fun BodyCompositionScreen(
                                     else -> "Выше ориентировочного диапазона"
                                 }
                                 Text(status + ": " + fatReference.start.toInt() + "–" + fatReference.endInclusive.toInt() + " %", color = if (fat.value in fatReference) Green else AccentBlue, fontWeight = FontWeight.SemiBold)
-                                Text("Твоё значение: " + String.format(Locale.getDefault(), "%.1f %%", fat.value) + ". Диапазон меняется по десятилетиям возраста и полу.", color = Muted, style = MaterialTheme.typography.bodySmall)
-                            } else Text("Добавь возраст через Профиль → + → Возраст и проверь пол, чтобы подобрать возрастной диапазон.", color = Muted, style = MaterialTheme.typography.bodySmall)
-                            Text("Жировая масса: " + (fatKg?.let { String.format(Locale.getDefault(), "%.1f кг", it) } ?: "—") + ". Справочные диапазоны ориентировочные, не медицинский диагноз; результат зависит от точности и метода измерения.", color = Muted, style = MaterialTheme.typography.bodySmall)
-                        } else Text("Добавь процент жира, возраст и пол для оценки по справочным диапазонам.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                            } else Text("Добавь возраст через Профиль → + → Возраст, чтобы подобрать возрастной диапазон.", color = Ink.copy(alpha = 0.82f), style = MaterialTheme.typography.bodyMedium)
+                            Text("Диапазоны ориентировочные, не медицинский диагноз; биоимпеданс зависит от условий измерения.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                        } else Text("Добавь процент жира, чтобы оценить жировую массу.", color = Ink.copy(alpha = 0.82f), style = MaterialTheme.typography.bodyMedium)
                         if (muscle != null) {
-                            Text("Мышечная масса: " + String.format(Locale.getDefault(), "%.1f кг", muscle.value), fontWeight = FontWeight.SemiBold)
-                            if (musclePercent != null) Text("Это " + String.format(Locale.getDefault(), "%.1f %%", musclePercent) + " от текущего веса.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                            Spacer(Modifier.height(4.dp))
+                            Text("Мышечная масса", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                            Text(String.format(Locale.getDefault(), "%.1f кг", muscle.value) + (musclePercent?.let { " · " + String.format(Locale.getDefault(), "%.1f %%", it) + " от веса" } ?: ""), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
                             val muscleTrend = when {
                                 muscleDelta == null -> "Для оценки динамики нужны минимум два измерения мышечной массы."
                                 muscleDelta > 0.2 -> "По истории мышечная масса выросла на " + String.format(Locale.getDefault(), "%.1f кг", muscleDelta) + "."
                                 muscleDelta < -0.2 -> "По истории мышечная масса снизилась на " + String.format(Locale.getDefault(), "%.1f кг", -muscleDelta) + "."
                                 else -> "По истории мышечная масса практически не изменилась."
                             }
-                            Text(muscleTrend, color = if (muscleDelta != null && muscleDelta > 0.2) Green else Muted, style = MaterialTheme.typography.bodySmall)
-                            Text("Доля рассчитана как мышечная масса / вес × 100. Универсальной нормы для показателя в килограммах нет: разные весы по-разному определяют мышечную массу (часто включая воду). Корректнее отслеживать тренд на одном устройстве и в одинаковых условиях.", color = Muted, style = MaterialTheme.typography.bodySmall)
-                        } else Text("Добавь мышечную массу, чтобы видеть её долю в весе и изменение по истории.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                            Text(muscleTrend, color = if (muscleDelta != null && muscleDelta > 0.2) Green else Ink.copy(alpha = 0.82f), style = MaterialTheme.typography.bodyMedium)
+                            Text("У Xiaomi это расчётная оценка, которая может включать воду. Универсальной нормы в килограммах нет — лучше сравнивать динамику на одних весах и в одинаковых условиях.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                        } else Text("Добавь мышечную массу, чтобы видеть её долю в весе и изменение по истории.", color = Ink.copy(alpha = 0.82f), style = MaterialTheme.typography.bodyMedium)
                         val deltas = mutableListOf<String>()
                         weightDelta?.let { deltas.add("вес " + (if (it > 0) "+" else "") + String.format(Locale.getDefault(), "%.1f кг", it)) }
                         fatDelta?.let { deltas.add("жир " + (if (it > 0) "+" else "") + String.format(Locale.getDefault(), "%.1f п.п.", it)) }
@@ -2669,7 +2672,7 @@ private fun AddMetricDialog(onDismiss: () -> Unit, onSave: (String, Double, Stri
     var search by remember { mutableStateOf("") }
     val units = LocalDisplayUnits.current
     val catalog = listOf(
-        "Параметры тела" to listOf("Вес" to units.weight, "Рост" to "см", "Процент жира" to "%", "Мышечная масса" to "кг", "Размер ноги" to "EU"),
+        "Параметры тела" to listOf("Вес" to units.weight, "Рост" to "см", "Возраст" to "лет", "Процент жира" to "%", "Мышечная масса" to "кг", "Размер ноги" to "EU"),
         "Сердце" to listOf("Пульс в покое" to "уд/мин", "Средний пульс за день" to "уд/мин", "Максимальный пульс за день" to "уд/мин", "HRV" to "мс", "Пороговый пульс" to "уд/мин", "Максимальный пульс" to "уд/мин"),
         "Сон и восстановление" to listOf("Продолжительность сна" to "мин", "Оценка сна" to "балл", "Глубокий сон" to "%", "Лёгкий сон" to "%", "REM-сон" to "%", "Стресс" to "балл"),
         "Бег" to listOf("VO₂max" to "мл/кг/мин", "Уровень бега" to "балл", "Пороговый темп" to "сек/км", "Рекорд 1 km" to "сек", "Рекорд 5 km" to "сек", "Рекорд 10 km" to "сек", "Рекорд Half Marathon" to "сек", "Рекорд Marathon" to "сек"),
