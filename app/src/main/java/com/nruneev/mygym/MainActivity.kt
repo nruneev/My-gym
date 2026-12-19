@@ -626,7 +626,15 @@ private fun MyGymApp() {
                             onDeleteConfirmChange = { showWorkoutDeleteConfirm = it },
                             onMessage = { message = it },
                             onBack = { selectedWorkout = null },
-                            onDeleted = { selectedWorkout = null; showWorkoutDeleteConfirm = false }
+                            onDeleted = {
+                                scope.launch {
+                                    calendarEvents.firstOrNull { it.linkedWorkoutId == workout.id }?.let { linked ->
+                                        calendarDao.upsertEvent(linked.copy(status = "UNLINKED", linkedWorkoutId = null))
+                                    }
+                                }
+                                selectedWorkout = null
+                                showWorkoutDeleteConfirm = false
+                            }
                         )
                     }
                     tab == 0 -> {
