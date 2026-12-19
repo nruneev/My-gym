@@ -210,6 +210,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        if (CorosAuthManager.isConnected(this)) {
+            CorosSyncWorker.syncOnAppOpen(this)
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -409,11 +416,21 @@ private fun MyGymApp() {
     LaunchedEffect(corosConnected) {
         if (corosConnected) {
             CorosSyncWorker.schedule(context)
-            // Запускаем обновление тренировок и физических показателей при каждом открытии приложения.
-            // WorkManager выполнит запрос в фоне при наличии сети и не создаст дубликат активной задачи.
-            CorosSyncWorker.syncOnAppOpen(context)
         } else {
             CorosSyncWorker.cancel(context)
+        }
+    }
+
+    // WorkManager выполняет синхронизацию в фоне. Обновляем метку времени,
+    // пока открыт профиль, когда worker завершит запись в SharedPreferences.
+    LaunchedEffect(tab, corosConnected) {
+        if (tab == 3 && corosConnected) {
+            while (true) {
+                val stored = context.getSharedPreferences("coros_metrics", Context.MODE_PRIVATE)
+                    .getLong("last_sync", 0L)
+                if (stored != lastMetricsSync) lastMetricsSync = stored
+                delay(1_000)
+            }
         }
     }
 
