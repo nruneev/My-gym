@@ -259,6 +259,21 @@ private fun MyGymApp() {
     val calendarDao = remember { db.calendarDao() }
     val calendarEvents by calendarDao.observeEvents().collectAsState(initial = emptyList())
     val workouts by dao.observeWorkouts().collectAsState(initial = emptyList())
+    LaunchedEffect(calendarEvents, workouts) {
+        val linkedWorkoutIds = calendarEvents.mapNotNull { it.linkedWorkoutId }.toMutableSet()
+        calendarEvents.filter { it.type == "TRAINING" && it.status == "PLANNED" && it.linkedWorkoutId == null }.forEach { event ->
+            val match = workouts.asSequence()
+                .filter { it.id !in linkedWorkoutIds && it.sport.equals(event.sport, ignoreCase = true) }
+                .map { workout -> workout to kotlin.math.abs(workout.startTime - event.startTime) }
+                .filter { (_, difference) -> difference <= 4 * 60 * 60 * 1000L }
+                .minByOrNull { it.second }
+                ?.first
+            if (match != null) {
+                calendarDao.upsertEvent(event.copy(status = "COMPLETED", linkedWorkoutId = match.id))
+                linkedWorkoutIds.add(match.id)
+            }
+        }
+    }
     val exercises by dao.observeExercises().collectAsState(initial = emptyList())
     val metrics by dao.observeMetrics().collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
