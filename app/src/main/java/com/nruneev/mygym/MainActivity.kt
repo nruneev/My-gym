@@ -3393,7 +3393,8 @@ private fun RunAnalyticsScreen(workouts: List<WorkoutEntity>, samples: List<Work
         .filter { sample ->
             val heartRate = sample.heartRate
             val speed = sample.speedMetersPerSecond
-            heartRate != null && speed != null && heartRate in 70..220 && speed in 1.0..7.5
+            heartRate != null && speed != null && heartRate in 70..220 &&
+                speed in 1.0..7.5 && (1000.0 / speed) <= 480.0
         }
         .toList()
     val paceHrPoints = remember(validPaceHrSamples) {
@@ -3487,7 +3488,7 @@ private fun RunPaceHeartRateChart(points: List<Pair<Float, Float>>, modifier: Mo
         val minHr = (kotlin.math.floor(points.minOf { it.first }.toDouble() / 5.0).toInt() * 5f - 5f).coerceAtLeast(70f)
         val maxHr = (kotlin.math.ceil(points.maxOf { it.first }.toDouble() / 5.0).toInt() * 5f + 5f).coerceAtMost(220f)
         val minPace = (kotlin.math.floor(points.minOf { it.second }.toDouble() / 30.0).toInt() * 30f - 30f).coerceAtLeast(180f)
-        val maxPace = (kotlin.math.ceil(points.maxOf { it.second }.toDouble() / 30.0).toInt() * 30f + 30f).coerceAtMost(900f)
+        val maxPace = 480f // Не показываем темп медленнее 8:00 мин/км
         if (maxHr <= minHr || maxPace <= minPace) return@Canvas
         fun x(hr: Float) = left + (hr - minHr) / (maxHr - minHr) * plotWidth
         fun y(pace: Float) = top + (pace - minPace) / (maxPace - minPace) * plotHeight
@@ -3509,6 +3510,9 @@ private fun RunPaceHeartRateChart(points: List<Pair<Float, Float>>, modifier: Mo
             textPaint.textAlign = android.graphics.Paint.Align.CENTER
             native.drawText((minHr + (maxHr - minHr) * i / 3f).toInt().toString(), xx, size.height - 8.dp.toPx(), textPaint)
         }
+        // Обрезаем точки и линию тренда строго по области построения.
+        native.save()
+        native.clipRect(left, top, left + plotWidth, top + plotHeight)
         val dotPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.rgb(151, 91, 220); style = android.graphics.Paint.Style.FILL; alpha = 205 }
         points.forEach { (heartRate, paceSeconds) -> native.drawCircle(x(heartRate), y(paceSeconds), 2.8.dp.toPx(), dotPaint) }
         val meanX = points.map { it.first.toDouble() }.average()
@@ -3525,6 +3529,7 @@ private fun RunPaceHeartRateChart(points: List<Pair<Float, Float>>, modifier: Mo
             val endPace = (intercept + slope * endHr).toFloat()
             native.drawLine(x(startHr.toFloat()), y(startPace), x(endHr.toFloat()), y(endPace), linePaint)
         }
+        native.restore()
     }
 }
 
