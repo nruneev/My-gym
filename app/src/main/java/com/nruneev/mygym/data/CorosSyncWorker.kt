@@ -34,11 +34,7 @@ class CorosSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
             val metrics = CorosMetricsSync.sync(applicationContext, dao)
             applicationContext.getSharedPreferences("coros_metrics", Context.MODE_PRIVATE)
                 .edit().putLong("last_sync", metrics.syncedAt).apply()
-            val hasErrors = result.unavailable > 0 || metrics.errors.isNotEmpty()
-            showNotification(
-                if (hasErrors) "Синхронизация COROS завершена с ошибками" else "Синхронизация COROS завершена",
-                "Тренировки: +${result.imported}, уже было: ${result.alreadyPresent}; показателей обновлено: ${metrics.saved}; ошибок: ${result.unavailable + metrics.errors.size}"
-            )
+            // Успешная фоновая синхронизация выполняется тихо, без уведомления.
             Result.success()
         } catch (e: Exception) {
             showNotification("Не удалось синхронизировать COROS", e.message ?: "Проверь подключение и авторизацию")
