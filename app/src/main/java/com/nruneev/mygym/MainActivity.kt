@@ -1885,7 +1885,7 @@ private fun ProfileScreen(
                                     Text(gender, color = if (genderMetric == null) Muted else Ink)
                                     Text("Нужен для корректной интерпретации состава тела", color = Muted, style = MaterialTheme.typography.labelSmall)
                                 }
-                                Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Muted)
+                                Text("›", color = Muted, style = MaterialTheme.typography.titleLarge)
                             }
                         }
                     }
