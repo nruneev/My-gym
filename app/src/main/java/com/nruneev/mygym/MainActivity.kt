@@ -81,6 +81,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.io.File
+import java.time.LocalDate
 import java.time.Instant
 import java.time.YearMonth
 import java.time.ZoneId
@@ -295,6 +296,8 @@ private fun MyGymApp() {
     var showAddExercise by remember { mutableStateOf(false) }
     var showMetric by remember { mutableStateOf(false) }
     var selectedMonth by remember { mutableStateOf(YearMonth.now()) }
+    var calendarMonth by remember { mutableStateOf(YearMonth.now()) }
+    var calendarSelectedDate by remember { mutableStateOf(LocalDate.now()) }
     var filterSport by remember { mutableStateOf("Все") }
     var message by remember { mutableStateOf<String?>(null) }
     var corosConnected by remember { mutableStateOf(CorosAuthManager.isConnected(context)) }
@@ -634,7 +637,11 @@ private fun MyGymApp() {
                         workouts = workouts,
                         onSave = { event -> scope.launch { calendarDao.upsertEvent(event); message = "Событие календаря сохранено" } },
                         onDelete = { id -> scope.launch { calendarDao.deleteEvent(id); message = "Событие удалено" } },
-                        onOpenWorkout = { workoutId -> selectedWorkout = workoutId }
+                        onOpenWorkout = { workoutId -> selectedWorkout = workoutId },
+                        month = calendarMonth,
+                        onMonthChange = { calendarMonth = it },
+                        selectedDate = calendarSelectedDate,
+                        onSelectedDateChange = { calendarSelectedDate = it }
                     )
                     tab == 3 -> ExercisesScreen(exercises, workouts, onAdd = { showAddExercise = true })
                     tab == 4 -> ProfileScreen(

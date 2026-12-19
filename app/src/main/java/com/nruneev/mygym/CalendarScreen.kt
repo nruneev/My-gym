@@ -70,10 +70,12 @@ fun CalendarScreen(
     workouts: List<WorkoutEntity>,
     onSave: (CalendarEventEntity) -> Unit,
     onDelete: (String) -> Unit,
-    onOpenWorkout: (String) -> Unit
+    onOpenWorkout: (String) -> Unit,
+    month: YearMonth,
+    onMonthChange: (YearMonth) -> Unit,
+    selectedDate: LocalDate,
+    onSelectedDateChange: (LocalDate) -> Unit
 ) {
-    var month by remember { mutableStateOf(YearMonth.now()) }
-    var selectedDate by remember { mutableStateOf(LocalDate.now()) }
     var editing by remember { mutableStateOf<CalendarEventEntity?>(null) }
     var showEditor by remember { mutableStateOf(false) }
     val zone = ZoneId.systemDefault()
@@ -88,10 +90,10 @@ fun CalendarScreen(
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { month = month.minusMonths(1) }) { Icon(Icons.Default.ArrowBack, "Предыдущий месяц") }
+            IconButton(onClick = { onMonthChange(month.minusMonths(1)) }) { Icon(Icons.Default.ArrowBack, "Предыдущий месяц") }
             Text(month.format(DateTimeFormatter.ofPattern("LLLL yyyy", Locale("ru"))).replaceFirstChar { it.titlecase(Locale("ru")) }, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            TextButton(onClick = { month = YearMonth.now(); selectedDate = LocalDate.now() }) { Text("Сегодня") }
-            IconButton(onClick = { month = month.plusMonths(1) }) { Icon(Icons.Default.ArrowForward, "Следующий месяц") }
+            TextButton(onClick = { onMonthChange(YearMonth.now()); onSelectedDateChange(LocalDate.now()) }) { Text("Сегодня") }
+            IconButton(onClick = { onMonthChange(month.plusMonths(1)) }) { Icon(Icons.Default.ArrowForward, "Следующий месяц") }
         }
         Row(Modifier.fillMaxWidth()) {
             listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс").forEach { Text(it, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -102,7 +104,7 @@ fun CalendarScreen(
                     val hasEvent = events.any { Instant.ofEpochMilli(it.startTime).atZone(zone).toLocalDate() == day }
                     val hasWorkout = workouts.any { Instant.ofEpochMilli(it.startTime).atZone(zone).toLocalDate() == day }
                     Column(
-                        Modifier.weight(1f).padding(2.dp).background(if (day == selectedDate) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface, RoundedCornerShape(10.dp)).clickable { selectedDate = day }.padding(vertical = 7.dp),
+                        Modifier.weight(1f).padding(2.dp).background(if (day == selectedDate) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface, RoundedCornerShape(10.dp)).clickable { onSelectedDateChange(day) }.padding(vertical = 7.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(day.dayOfMonth.toString(), color = if (day.month == month.month) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f), fontWeight = if (day == LocalDate.now()) FontWeight.Bold else FontWeight.Normal)
@@ -162,8 +164,8 @@ fun CalendarScreen(
     }
     if (showEditor) CalendarEventDialog(editing, selectedDate, { showEditor = false }, {
         onSave(it)
-        selectedDate = Instant.ofEpochMilli(it.startTime).atZone(zone).toLocalDate()
-        month = YearMonth.from(selectedDate)
+        onSelectedDateChange(Instant.ofEpochMilli(it.startTime).atZone(zone).toLocalDate())
+        onMonthChange(YearMonth.from(Instant.ofEpochMilli(it.startTime).atZone(zone).toLocalDate()))
         showEditor = false
     })
 }
