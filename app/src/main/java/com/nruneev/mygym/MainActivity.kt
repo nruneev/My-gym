@@ -261,18 +261,38 @@ private fun MyGymApp() {
     val calendarEvents by calendarDao.observeEvents().collectAsState(initial = emptyList())
     val workouts by dao.observeWorkouts().collectAsState(initial = emptyList())
     LaunchedEffect(calendarEvents, workouts) {
-        val linkedWorkoutIds = calendarEvents.mapNotNull { it.linkedWorkoutId }.toMutableSet()
-        calendarEvents.filter { it.type == "TRAINING" && it.status == "PLANNED" && it.linkedWorkoutId == null }.forEach { event ->
-            val match = workouts.asSequence()
-                .filter { it.id !in linkedWorkoutIds && it.sport.equals(event.sport, ignoreCase = true) }
-                .map { workout -> workout to kotlin.math.abs(workout.startTime - event.startTime) }
-                .filter { (_, difference) -> difference <= 4 * 60 * 60 * 1000L }
-                .minByOrNull { it.second }
-                ?.first
-            if (match != null) {
-                calendarDao.upsertEvent(event.copy(status = "COMPLETED", linkedWorkoutId = match.id))
-                linkedWorkoutIds.add(match.id)
-            }
+        val unlinkedEvents = calendarEvents.filter {
+            it.type == "TRAINING" && it.status == "PLANNED" && it.linkedWorkoutId == null
+        }
+        val linkedWorkoutIds = calendarEvents.mapNotNull { it.linkedWorkoutId }.toSet()
+        val availableWorkouts = workouts.filter { it.id !in linkedWorkoutIds }
+        val availableEvents = unlinkedEvents.toMutableList()
+        val available = availableWorkouts.toMutableList()
+
+        // Link only mutually-best, high-confidence matches. Ambiguous matches are
+        // deliberately left for explicit confirmation in WorkoutDetails.
+        for (event in unlinkedEvents) {
+            if (event !in availableEvents) continue
+            val ranked = available.mapNotNull { workout ->
+                CalendarMatching.score(event, workout)?.let { workout to it }
+            }.sortedByDescending { it.second }
+            val best = ranked.firstOrNull() ?: continue
+            val secondScore = ranked.getOrNull(1)?.second
+            if (best.second < CalendarMatching.AUTO_MATCH_THRESHOLD) continue
+            if (secondScore != null && best.second - secondScore < CalendarMatching.AMBIGUITY_MARGIN) continue
+
+            val reverseRanked = availableEvents.mapNotNull { candidate ->
+                CalendarMatching.score(candidate, best.first)?.let { candidate to it }
+            }.sortedByDescending { it.second }
+            val reverseBest = reverseRanked.firstOrNull() ?: continue
+            val reverseSecond = reverseRanked.getOrNull(1)?.second
+            if (reverseBest.first.id != event.id) continue
+            if (reverseBest.second < CalendarMatching.AUTO_MATCH_THRESHOLD) continue
+            if (reverseSecond != null && reverseBest.second - reverseSecond < CalendarMatching.AMBIGUITY_MARGIN) continue
+
+            calendarDao.upsertEvent(event.copy(status = "COMPLETED", linkedWorkoutId = best.first.id))
+            available.removeAll { it.id == best.first.id }
+            availableEvents.removeAll { it.id == event.id }
         }
     }
     val exercises by dao.observeExercises().collectAsState(initial = emptyList())
@@ -596,7 +616,18 @@ private fun MyGymApp() {
                 when {
                     selectedWorkout != null -> {
                         val workout = workouts.firstOrNull { it.id == selectedWorkout }
-                        if (workout != null) WorkoutDetails(workout, dao, showDeleteConfirm = showWorkoutDeleteConfirm, onDeleteConfirmChange = { showWorkoutDeleteConfirm = it }, onMessage = { message = it }, onBack = { selectedWorkout = null }, onDeleted = { selectedWorkout = null; showWorkoutDeleteConfirm = false })
+                        if (workout != null) WorkoutDetails(
+                            workout = workout,
+                            dao = dao,
+                            calendarEvents = calendarEvents,
+                            onLinkPlan = { event -> scope.launch { calendarDao.upsertEvent(event.copy(status = "COMPLETED", linkedWorkoutId = workout.id)); message = "План связан с тренировкой" } },
+                            onUnlinkPlan = { event -> scope.launch { calendarDao.upsertEvent(event.copy(status = "PLANNED", linkedWorkoutId = null)); message = "Связь с планом удалена" } },
+                            showDeleteConfirm = showWorkoutDeleteConfirm,
+                            onDeleteConfirmChange = { showWorkoutDeleteConfirm = it },
+                            onMessage = { message = it },
+                            onBack = { selectedWorkout = null },
+                            onDeleted = { selectedWorkout = null; showWorkoutDeleteConfirm = false }
+                        )
                     }
                     tab == 0 -> {
                         Column(Modifier.fillMaxSize()) {
@@ -1493,7 +1524,18 @@ private fun WorkoutsScreen(workouts: List<WorkoutEntity>, filter: String, onFilt
 }
 
 @Composable
-private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, showDeleteConfirm: Boolean, onDeleteConfirmChange: (Boolean) -> Unit, onMessage: (String) -> Unit, onBack: () -> Unit, onDeleted: () -> Unit) {
+private fun WorkoutDetails(
+    workout: WorkoutEntity,
+    dao: WorkoutDao,
+    calendarEvents: List<CalendarEventEntity>,
+    onLinkPlan: (CalendarEventEntity) -> Unit,
+    onUnlinkPlan: (CalendarEventEntity) -> Unit,
+    showDeleteConfirm: Boolean,
+    onDeleteConfirmChange: (Boolean) -> Unit,
+    onMessage: (String) -> Unit,
+    onBack: () -> Unit,
+    onDeleted: () -> Unit
+) {
     val units = LocalDisplayUnits.current
     val scope = rememberCoroutineScope()
     var currentWorkout by remember(workout.id) { mutableStateOf(workout) }
@@ -1507,6 +1549,11 @@ private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, showDeleteCo
     var showAddSet by remember { mutableStateOf(false) }
     var editingSet by remember { mutableStateOf<ExerciseSetEntity?>(null) }
     var rpe by remember(currentWorkout.id) { mutableIntStateOf(currentWorkout.rpe ?: 5) }
+    var pendingPlanConfirmation by remember { mutableStateOf<CalendarEventEntity?>(null) }
+    val linkedPlan = calendarEvents.firstOrNull { it.linkedWorkoutId == currentWorkout.id }
+    val availablePlans = calendarEvents
+        .filter { it.type == "TRAINING" && it.status == "PLANNED" && it.linkedWorkoutId == null }
+        .sortedByDescending { CalendarMatching.score(it, currentWorkout) ?: -1.0 }
     LaunchedEffect(currentWorkout.id) {
         samples = dao.getSamples(currentWorkout.id)
         sets = dao.getExerciseSets(currentWorkout.id)
@@ -1561,6 +1608,36 @@ private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, showDeleteCo
                         }
                     }
                     Text("Источник: ${currentWorkout.source}", color = Muted, style = MaterialTheme.typography.labelSmall)
+                    if (linkedPlan != null) {
+                        Card(colors = CardDefaults.cardColors(containerColor = Green.copy(alpha = 0.12f))) {
+                            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("Связанный план", fontWeight = FontWeight.SemiBold)
+                                Text("${linkedPlan.title.ifBlank { linkedPlan.sport }} · " + DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(linkedPlan.startTime)), color = Muted, style = MaterialTheme.typography.bodySmall)
+                                TextButton(onClick = { onUnlinkPlan(linkedPlan) }) { Text("Отвязать план") }
+                            }
+                        }
+                    } else {
+                        Card(colors = CardDefaults.cardColors(containerColor = Bg)) {
+                            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Связать с планом", fontWeight = FontWeight.SemiBold)
+                                if (availablePlans.isEmpty()) {
+                                    Text("Нет свободных запланированных тренировок.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                                } else {
+                                    Text("Выбери подходящий план. Связь будет выполнена только после подтверждения.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                                    availablePlans.take(8).forEach { plan ->
+                                        val planDate = DateTimeFormatter.ofPattern("dd.MM.yyyy · HH:mm").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(plan.startTime))
+                                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                            Column(Modifier.weight(1f)) {
+                                                Text(plan.title.ifBlank { plan.sport }, fontWeight = FontWeight.Medium)
+                                                Text("$planDate · ${plan.durationMinutes} мин · ${plan.sport}", color = Muted, style = MaterialTheme.typography.labelSmall)
+                                            }
+                                            TextButton(onClick = { pendingPlanConfirmation = plan }) { Text("Связать") }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = { showRpe = true }) { Text("RPE: ${currentWorkout.rpe?.let { "$it/10" } ?: "не задан"} · изменить") }
                         TextButton(onClick = { showEdit = true }) { Text("Редактировать") }
@@ -1675,6 +1752,20 @@ private fun WorkoutDetails(workout: WorkoutEntity, dao: WorkoutDao, showDeleteCo
                 }
             }
         }
+    }
+    pendingPlanConfirmation?.let { plan ->
+        AlertDialog(
+            onDismissRequest = { pendingPlanConfirmation = null },
+            title = { Text("Подтвердить связь?") },
+            text = { Text("Связать эту тренировку с планом «${plan.title.ifBlank { plan.sport }}»? План будет отмечен как выполненный.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    onLinkPlan(plan)
+                    pendingPlanConfirmation = null
+                }) { Text("Подтвердить") }
+            },
+            dismissButton = { TextButton(onClick = { pendingPlanConfirmation = null }) { Text("Отмена") } }
+        )
     }
     if (showAddSet) AddWorkoutSetDialog(
         exercises = allExercises,
