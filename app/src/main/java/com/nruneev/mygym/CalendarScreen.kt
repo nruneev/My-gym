@@ -136,7 +136,7 @@ private fun calculateRecoveryForecast(
         // Normalize TSB by fitness so the same absolute balance is not treated
         // identically for athletes with very different training loads.
         val relativeBalance = tsb / fitness
-        val balanceScore = (75.0 + relativeBalance * 50.0).coerceIn(0.0, 100.0)
+        val balanceScore = (70.0 + relativeBalance * 50.0).coerceIn(0.0, 100.0)
         components += balanceScore to 0.20
     }
 
