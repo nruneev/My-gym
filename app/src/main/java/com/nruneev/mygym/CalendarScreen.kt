@@ -119,19 +119,13 @@ private fun calculateRecoveryForecast(
         components += (100.0 - it.coerceIn(0.0, 100.0)) to 0.10
     }
 
-    // Today's TSB is the balance at the start of today. Tomorrow's balance
-    // uses today's post-load CTL/ATL, and is omitted if today's load is unknown.
+    // Both today's readiness and tomorrow's forecast use today's post-load
+    // balance. If today's training load is incomplete, omit this component
+    // instead of falling back to a stale start-of-day TSB.
     val balanceRow = trainingLoad.firstOrNull { it.date == endDate }
-    val tsb = if (isTomorrow) {
-        balanceRow?.takeIf { it.isComplete }?.let { it.ctl - it.atl }
-    } else {
-        balanceRow?.tsb
-    }
-    val fitness = if (isTomorrow) {
-        balanceRow?.ctl
-    } else {
-        trainingLoad.lastOrNull { it.date < endDate }?.ctl ?: balanceRow?.ctl
-    }?.coerceAtLeast(20.0)
+    val completeBalance = balanceRow?.takeIf { it.isComplete }
+    val tsb = completeBalance?.let { it.ctl - it.atl }
+    val fitness = completeBalance?.ctl?.coerceAtLeast(20.0)
     if (tsb != null && fitness != null) {
         // Normalize TSB by fitness so the same absolute balance is not treated
         // identically for athletes with very different training loads.
