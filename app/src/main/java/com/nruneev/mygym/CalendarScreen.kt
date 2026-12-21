@@ -242,7 +242,7 @@ fun CalendarScreen(
             FilledTonalButton(onClick = { editing = null; showEditor = true }) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(4.dp)); Text("Добавить") }
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (selectedEvents.isEmpty() && selectedWorkouts.isEmpty() && selectedSleepMinutes == null) item { Text("На этот день пока ничего нет", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 18.dp)) }
+            if (selectedEvents.isEmpty() && selectedWorkouts.isEmpty() && selectedSleepMinutes == null && !showRecoveryForecast) item { Text("На этот день пока ничего нет", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 18.dp)) }
             selectedSleepMinutes?.let { sleepMinutes ->
                 item {
                     Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF8B78C6).copy(alpha = 0.12f))) {
