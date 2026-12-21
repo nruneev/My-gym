@@ -97,6 +97,8 @@ fun CalendarScreen(
             .mapValues { (_, entries) -> entries.maxByOrNull { it.effectiveAt }!!.value.toInt() }
     }
 
+    val selectedSleepMinutes = sleepByDate[selectedDate]
+
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { onMonthChange(month.minusMonths(1)) }) { Icon(Icons.Default.ArrowBack, "Предыдущий месяц") }
@@ -131,7 +133,21 @@ fun CalendarScreen(
             FilledTonalButton(onClick = { editing = null; showEditor = true }) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(4.dp)); Text("Добавить") }
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (selectedEvents.isEmpty() && selectedWorkouts.isEmpty()) item { Text("На этот день пока ничего нет", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 18.dp)) }
+            if (selectedEvents.isEmpty() && selectedWorkouts.isEmpty() && selectedSleepMinutes == null) item { Text("На этот день пока ничего нет", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 18.dp)) }
+            selectedSleepMinutes?.let { sleepMinutes ->
+                item {
+                    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF8B78C6).copy(alpha = 0.12f))) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 15.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(Icons.Default.Bedtime, contentDescription = "Сон", tint = Color(0xFF9B86D8), modifier = Modifier.size(28.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("Сон", fontWeight = FontWeight.SemiBold)
+                                Text(sleepMinutes.div(60).toString() + " ч " + (sleepMinutes % 60) + " мин", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            CalendarStatusTag("COROS", Color(0xFF9B86D8))
+                        }
+                    }
+                }
+            }
             if (selectedEvents.isNotEmpty()) item { Text("План и отдых", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             items(selectedEvents.size) { index ->
                 val event = selectedEvents[index]
@@ -164,34 +180,6 @@ fun CalendarScreen(
                             Text(workout.sport, fontWeight = FontWeight.SemiBold)
                             val time = DateTimeFormatter.ofPattern("HH:mm").withZone(zone).format(Instant.ofEpochMilli(workout.startTime))
                             Text(time + " · " + (workout.activeSeconds / 60) + " минут", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            sleepByDate[Instant.ofEpochMilli(workout.startTime).atZone(zone).toLocalDate()]?.let { sleepMinutes ->
-                                val hours = sleepMinutes / 60
-                                val minutes = sleepMinutes % 60
-                                Surface(
-                                    color = Color(0xFF8B78C6).copy(alpha = 0.13f),
-                                    shape = RoundedCornerShape(50),
-                                    modifier = Modifier.padding(top = 7.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                    ) {
-                                        Icon(
-                                            Icons.Default.Bedtime,
-                                            contentDescription = "Продолжительность сна",
-                                            tint = Color(0xFF9B86D8),
-                                            modifier = Modifier.size(15.dp)
-                                        )
-                                        Text(
-                                            "Сон · ${hours} ч ${minutes} мин",
-                                            color = Color(0xFF9B86D8),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Medium
-                                        )
-                                    }
-                                }
-                            }
                         }
                         CalendarStatusTag("Факт", Color(0xFF20A65A))
                     }
