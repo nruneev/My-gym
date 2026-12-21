@@ -38,6 +38,109 @@ import java.util.Locale
 import java.util.UUID
 
 
+private data class RecoveryForecast(
+    val score: Int?,
+    val label: String,
+    val description: String
+)
+
+private fun calculateRecoveryForecast(
+    targetDate: LocalDate,
+    isTomorrow: Boolean,
+    metrics: List<ProfileMetricEntity>,
+    workouts: List<WorkoutEntity>,
+    zone: ZoneId
+): RecoveryForecast {
+    val endDate = if (isTomorrow) targetDate.minusDays(1) else targetDate
+    val startDate = endDate.minusDays(13)
+    fun latest(key: String, date: LocalDate): ProfileMetricEntity? =
+        metrics.filter { it.metricKey == key && it.source == "COROS" &&
+            Instant.ofEpochMilli(it.effectiveAt).atZone(zone).toLocalDate() == date
+        }.maxByOrNull { it.effectiveAt }
+
+    val sleepDate = if (isTomorrow) endDate else targetDate
+    val sleepScore = latest("Оценка сна", sleepDate)?.value?.coerceIn(0.0, 100.0)
+    val sleepMinutes = latest("Продолжительность сна", sleepDate)?.value
+    val hrv = latest("HRV", sleepDate)?.value
+    val restingHr = latest("Пульс в покое", endDate)?.value
+    val stress = latest("Стресс", endDate)?.value
+
+    val hrvBaseline = metrics.filter { it.metricKey == "HRV" && it.source == "COROS" &&
+        Instant.ofEpochMilli(it.effectiveAt).atZone(zone).toLocalDate() in startDate..endDate
+    }.map { it.value }.filter { it > 0.0 }
+    val restingBaseline = metrics.filter { it.metricKey == "Пульс в покое" && it.source == "COROS" &&
+        Instant.ofEpochMilli(it.effectiveAt).atZone(zone).toLocalDate() in startDate..endDate
+    }.map { it.value }.filter { it > 0.0 }
+
+    val components = mutableListOf<Pair<Double, Double>>()
+    sleepScore?.let { components += it to 0.35 }
+    sleepMinutes?.let {
+        val durationScore = ((it - 240.0) / 240.0 * 100.0).coerceIn(0.0, 100.0)
+        components += durationScore to 0.25
+    }
+    hrv?.takeIf { it > 0.0 }?.let { value ->
+        val baseline = hrvBaseline.average().takeIf { hrvBaseline.isNotEmpty() } ?: value
+        components += (75.0 + ((value / baseline) - 1.0) * 100.0).coerceIn(0.0, 100.0) to 0.15
+    }
+    restingHr?.takeIf { it > 0.0 }?.let { value ->
+        val baseline = restingBaseline.average().takeIf { restingBaseline.size >= 3 } ?: value
+        components += (75.0 - (value - baseline) * 4.0).coerceIn(0.0, 100.0) to 0.15
+    }
+    stress?.let { components += (100.0 - it.coerceIn(0.0, 100.0)) to 0.10 }
+
+    val recentLoad = workouts.filter {
+        val date = Instant.ofEpochMilli(it.startTime).atZone(zone).toLocalDate()
+        date in endDate.minusDays(6)..endDate
+    }.sumOf { (it.activeSeconds.coerceAtLeast(it.durationSeconds).coerceAtLeast(0L) / 60.0) * (it.rpe ?: 5) }
+    val previousLoad = workouts.filter {
+        val date = Instant.ofEpochMilli(it.startTime).atZone(zone).toLocalDate()
+        date in endDate.minusDays(27)..endDate.minusDays(7)
+    }.sumOf { (it.activeSeconds.coerceAtLeast(it.durationSeconds).coerceAtLeast(0L) / 60.0) * (it.rpe ?: 5) } / 3.0
+    if (recentLoad > 0.0 || previousLoad > 0.0) {
+        val ratio = if (previousLoad <= 0.0) 1.0 else recentLoad / previousLoad
+        val loadScore = (85.0 - (ratio - 1.0) * 35.0).coerceIn(20.0, 100.0)
+        components += loadScore to 0.15
+    }
+
+    if (components.isEmpty()) return RecoveryForecast(
+        score = null,
+        label = "Недостаточно данных",
+        description = "Пока недостаточно данных, чтобы оценить восстановление."
+    )
+
+    val score = (components.sumOf { it.first * it.second } / components.sumOf { it.second })
+        .toInt().coerceIn(0, 100)
+    return when {
+        score >= 75 -> RecoveryForecast(score, "Хорошая готовность",
+            "Организм выглядит достаточно восстановленным. Можно планировать обычную тренировку.")
+        score >= 55 -> RecoveryForecast(score, "Умеренная готовность",
+            "Восстановление ещё не полное. Ориентируйся на самочувствие.")
+        else -> RecoveryForecast(score, "Низкая готовность",
+            "Организму может потребоваться больше времени на восстановление.")
+    }
+}
+
+@Composable
+private fun RecoveryForecastCard(forecast: RecoveryForecast, isTomorrow: Boolean) {
+    val tint = when {
+        forecast.score == null -> MaterialTheme.colorScheme.onSurfaceVariant
+        forecast.score >= 75 -> Color(0xFF20A65A)
+        forecast.score >= 55 -> Color(0xFFE0A33B)
+        else -> Color(0xFFD65B60)
+    }
+    Card(colors = CardDefaults.cardColors(containerColor = tint.copy(alpha = 0.10f))) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(if (isTomorrow) "Прогноз на завтра" else "Прогноз на сегодня",
+                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            CalendarStatusTag(forecast.label, tint)
+            Text(forecast.score?.let { "$it/100" } ?: "—/100",
+                style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = tint)
+            Text(forecast.description, style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
 private fun calendarSportColor(sport: String): Color = when (sport.lowercase(Locale.ROOT)) {
     "велосипед", "велоспорт", "cycling" -> Color(0xFF4EA6D8)
     "бег", "running" -> Color(0xFF72B88A)
@@ -98,6 +201,12 @@ fun CalendarScreen(
     }
 
     val selectedSleepMinutes = sleepByDate[selectedDate]
+    val today = LocalDate.now(zone)
+    val showRecoveryForecast = selectedDate == today || selectedDate == today.plusDays(1)
+    val isTomorrowForecast = selectedDate == today.plusDays(1)
+    val recoveryForecast = remember(metrics, workouts, selectedDate, showRecoveryForecast) {
+        if (showRecoveryForecast) calculateRecoveryForecast(selectedDate, isTomorrowForecast, metrics, workouts, zone) else null
+    }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -147,6 +256,9 @@ fun CalendarScreen(
                         }
                     }
                 }
+            }
+            recoveryForecast?.let { forecast ->
+                item { RecoveryForecastCard(forecast, isTomorrowForecast) }
             }
             if (selectedEvents.isNotEmpty()) item { Text("План и отдых", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             items(selectedEvents.size) { index ->
