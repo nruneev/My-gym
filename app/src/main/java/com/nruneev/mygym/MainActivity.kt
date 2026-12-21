@@ -674,6 +674,7 @@ private fun MyGymApp() {
                     tab == 2 -> CalendarScreen(
                         events = calendarEvents,
                         workouts = workouts,
+                        metrics = metrics,
                         onSave = { event -> scope.launch { calendarDao.upsertEvent(event); message = "Событие календаря сохранено" } },
                         onDelete = { id -> scope.launch { calendarDao.deleteEvent(id); message = "Событие удалено" } },
                         onOpenWorkout = { workoutId -> selectedWorkout = workoutId },
