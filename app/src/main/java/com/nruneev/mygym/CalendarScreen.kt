@@ -9,6 +9,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowForward
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.DirectionsBike
@@ -25,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nruneev.mygym.data.CalendarEventEntity
+import com.nruneev.mygym.data.ProfileMetricEntity
 import com.nruneev.mygym.data.WorkoutEntity
 import java.time.Instant
 import java.time.LocalDate
@@ -68,6 +70,7 @@ private fun CalendarStatusTag(label: String, color: Color) {
 fun CalendarScreen(
     events: List<CalendarEventEntity>,
     workouts: List<WorkoutEntity>,
+    metrics: List<ProfileMetricEntity>,
     onSave: (CalendarEventEntity) -> Unit,
     onDelete: (String) -> Unit,
     onOpenWorkout: (String) -> Unit,
@@ -87,6 +90,12 @@ fun CalendarScreen(
     }
     val selectedEvents = events.filter { it.linkedWorkoutId == null && Instant.ofEpochMilli(it.startTime).atZone(zone).toLocalDate() == selectedDate }.sortedBy { it.startTime }
     val selectedWorkouts = workouts.filter { Instant.ofEpochMilli(it.startTime).atZone(zone).toLocalDate() == selectedDate }.sortedBy { it.startTime }
+    val sleepByDate = remember(metrics, zone) {
+        metrics.asSequence()
+            .filter { it.metricKey == "Продолжительность сна" && it.source == "COROS" && it.value > 0.0 }
+            .groupBy { Instant.ofEpochMilli(it.effectiveAt).atZone(zone).toLocalDate() }
+            .mapValues { (_, entries) -> entries.maxByOrNull { it.effectiveAt }!!.value.toInt() }
+    }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -155,6 +164,34 @@ fun CalendarScreen(
                             Text(workout.sport, fontWeight = FontWeight.SemiBold)
                             val time = DateTimeFormatter.ofPattern("HH:mm").withZone(zone).format(Instant.ofEpochMilli(workout.startTime))
                             Text(time + " · " + (workout.activeSeconds / 60) + " минут", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            sleepByDate[Instant.ofEpochMilli(workout.startTime).atZone(zone).toLocalDate()]?.let { sleepMinutes ->
+                                val hours = sleepMinutes / 60
+                                val minutes = sleepMinutes % 60
+                                Surface(
+                                    color = Color(0xFF8B78C6).copy(alpha = 0.13f),
+                                    shape = RoundedCornerShape(50),
+                                    modifier = Modifier.padding(top = 7.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Bedtime,
+                                            contentDescription = "Продолжительность сна",
+                                            tint = Color(0xFF9B86D8),
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            "Сон · ${hours} ч ${minutes} мин",
+                                            color = Color(0xFF9B86D8),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                }
+                            }
                         }
                         CalendarStatusTag("Факт", Color(0xFF20A65A))
                     }
