@@ -49,7 +49,6 @@ private fun calculateRecoveryForecast(
     targetDate: LocalDate,
     isTomorrow: Boolean,
     metrics: List<ProfileMetricEntity>,
-    workouts: List<WorkoutEntity>,
     trainingLoad: List<DailyCyclingLoad>,
     zone: ZoneId
 ): RecoveryForecast {
@@ -128,7 +127,11 @@ private fun calculateRecoveryForecast(
     } else {
         balanceRow?.tsb
     }
-    val fitness = balanceRow?.ctl?.coerceAtLeast(20.0)
+    val fitness = if (isTomorrow) {
+        balanceRow?.ctl
+    } else {
+        trainingLoad.lastOrNull { it.date < endDate }?.ctl ?: balanceRow?.ctl
+    }?.coerceAtLeast(20.0)
     if (tsb != null && fitness != null) {
         // Normalize TSB by fitness so the same absolute balance is not treated
         // identically for athletes with very different training loads.
@@ -240,8 +243,8 @@ fun CalendarScreen(
     val today = LocalDate.now(zone)
     val showRecoveryForecast = selectedDate == today || selectedDate == today.plusDays(1)
     val isTomorrowForecast = selectedDate == today.plusDays(1)
-    val recoveryForecast = remember(metrics, workouts, trainingLoad, selectedDate, showRecoveryForecast) {
-        if (showRecoveryForecast) calculateRecoveryForecast(selectedDate, isTomorrowForecast, metrics, workouts, trainingLoad, zone) else null
+    val recoveryForecast = remember(metrics, trainingLoad, selectedDate, showRecoveryForecast) {
+        if (showRecoveryForecast) calculateRecoveryForecast(selectedDate, isTomorrowForecast, metrics, trainingLoad, zone) else null
     }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
