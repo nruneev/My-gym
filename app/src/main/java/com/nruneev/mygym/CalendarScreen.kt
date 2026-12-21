@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nruneev.mygym.data.CalendarEventEntity
+import com.nruneev.mygym.data.DailyCyclingLoad
 import com.nruneev.mygym.data.ProfileMetricEntity
 import com.nruneev.mygym.data.WorkoutEntity
 import java.time.Instant
@@ -49,57 +50,91 @@ private fun calculateRecoveryForecast(
     isTomorrow: Boolean,
     metrics: List<ProfileMetricEntity>,
     workouts: List<WorkoutEntity>,
+    trainingLoad: List<DailyCyclingLoad>,
     zone: ZoneId
 ): RecoveryForecast {
     val endDate = if (isTomorrow) targetDate.minusDays(1) else targetDate
-    val startDate = endDate.minusDays(13)
-    fun latest(key: String, date: LocalDate): ProfileMetricEntity? =
-        metrics.filter { it.metricKey == key && it.source == "COROS" &&
-            Instant.ofEpochMilli(it.effectiveAt).atZone(zone).toLocalDate() == date
-        }.maxByOrNull { it.effectiveAt }
+    val sleepDate = endDate
 
-    val sleepDate = if (isTomorrow) endDate else targetDate
+    fun metricDate(metric: ProfileMetricEntity): LocalDate =
+        Instant.ofEpochMilli(metric.effectiveAt).atZone(zone).toLocalDate()
+
+    fun latest(key: String, date: LocalDate): ProfileMetricEntity? =
+        metrics.asSequence()
+            .filter { it.metricKey == key && it.source == "COROS" && metricDate(it) == date }
+            .maxByOrNull { it.effectiveAt }
+
+    fun median(values: List<Double>): Double? {
+        if (values.isEmpty()) return null
+        val sorted = values.sorted()
+        val middle = sorted.size / 2
+        return if (sorted.size % 2 == 0) {
+            (sorted[middle - 1] + sorted[middle]) / 2.0
+        } else {
+            sorted[middle]
+        }
+    }
+
+    // Use only the 28 days before the assessed day; today's value must not
+    // influence its own baseline. Require at least seven distinct days.
+    fun baseline(key: String): Double? {
+        val dailyValues = metrics.asSequence()
+            .filter {
+                it.metricKey == key &&
+                    it.source == "COROS" &&
+                    it.value > 0.0 &&
+                    metricDate(it) in endDate.minusDays(28)..endDate.minusDays(1)
+            }
+            .groupBy { metricDate(it) }
+            .values
+            .mapNotNull { entries -> entries.maxByOrNull { it.effectiveAt }?.value }
+        return if (dailyValues.size >= 7) median(dailyValues) else null
+    }
+
     val sleepScore = latest("Оценка сна", sleepDate)?.value?.coerceIn(0.0, 100.0)
     val sleepMinutes = latest("Продолжительность сна", sleepDate)?.value
-    val hrv = latest("HRV", sleepDate)?.value
-    val restingHr = latest("Пульс в покое", endDate)?.value
+    val hrv = latest("HRV", sleepDate)?.value?.takeIf { it > 0.0 }
+    val restingHr = latest("Пульс в покое", endDate)?.value?.takeIf { it > 0.0 }
     val stress = latest("Стресс", endDate)?.value
 
-    val hrvBaseline = metrics.filter { it.metricKey == "HRV" && it.source == "COROS" &&
-        Instant.ofEpochMilli(it.effectiveAt).atZone(zone).toLocalDate() in startDate..endDate
-    }.map { it.value }.filter { it > 0.0 }
-    val restingBaseline = metrics.filter { it.metricKey == "Пульс в покое" && it.source == "COROS" &&
-        Instant.ofEpochMilli(it.effectiveAt).atZone(zone).toLocalDate() in startDate..endDate
-    }.map { it.value }.filter { it > 0.0 }
-
     val components = mutableListOf<Pair<Double, Double>>()
-    sleepScore?.let { components += it to 0.35 }
-    sleepMinutes?.let {
+    sleepScore?.let { components += it to 0.25 }
+    sleepMinutes?.takeIf { it > 0.0 }?.let {
         val durationScore = ((it - 240.0) / 240.0 * 100.0).coerceIn(0.0, 100.0)
-        components += durationScore to 0.25
+        components += durationScore to 0.10
     }
-    hrv?.takeIf { it > 0.0 }?.let { value ->
-        val baseline = hrvBaseline.average().takeIf { hrvBaseline.isNotEmpty() } ?: value
-        components += (75.0 + ((value / baseline) - 1.0) * 100.0).coerceIn(0.0, 100.0) to 0.15
-    }
-    restingHr?.takeIf { it > 0.0 }?.let { value ->
-        val baseline = restingBaseline.average().takeIf { restingBaseline.size >= 3 } ?: value
-        components += (75.0 - (value - baseline) * 4.0).coerceIn(0.0, 100.0) to 0.15
-    }
-    stress?.let { components += (100.0 - it.coerceIn(0.0, 100.0)) to 0.10 }
 
-    val recentLoad = workouts.filter {
-        val date = Instant.ofEpochMilli(it.startTime).atZone(zone).toLocalDate()
-        date in endDate.minusDays(6)..endDate
-    }.sumOf { (it.activeSeconds.coerceAtLeast(it.durationSeconds).coerceAtLeast(0L) / 60.0) * (it.rpe ?: 5) }
-    val previousLoad = workouts.filter {
-        val date = Instant.ofEpochMilli(it.startTime).atZone(zone).toLocalDate()
-        date in endDate.minusDays(27)..endDate.minusDays(7)
-    }.sumOf { (it.activeSeconds.coerceAtLeast(it.durationSeconds).coerceAtLeast(0L) / 60.0) * (it.rpe ?: 5) } / 3.0
-    if (recentLoad > 0.0 || previousLoad > 0.0) {
-        val ratio = if (previousLoad <= 0.0) 1.0 else recentLoad / previousLoad
-        val loadScore = (85.0 - (ratio - 1.0) * 35.0).coerceIn(20.0, 100.0)
-        components += loadScore to 0.15
+    hrv?.let { value ->
+        baseline("HRV")?.let { reference ->
+            val hrvScore = (75.0 + ((value / reference) - 1.0) * 100.0).coerceIn(0.0, 100.0)
+            components += hrvScore to 0.20
+        }
+    }
+    restingHr?.let { value ->
+        baseline("Пульс в покое")?.let { reference ->
+            val restingHrScore = (75.0 - (value - reference) * 4.0).coerceIn(0.0, 100.0)
+            components += restingHrScore to 0.15
+        }
+    }
+    stress?.let {
+        components += (100.0 - it.coerceIn(0.0, 100.0)) to 0.10
+    }
+
+    // Today's TSB is the balance at the start of today. Tomorrow's balance
+    // uses today's post-load CTL/ATL, and is omitted if today's load is unknown.
+    val balanceRow = trainingLoad.firstOrNull { it.date == endDate }
+    val tsb = if (isTomorrow) {
+        balanceRow?.takeIf { it.isComplete }?.let { it.ctl - it.atl }
+    } else {
+        balanceRow?.tsb
+    }
+    val fitness = balanceRow?.ctl?.coerceAtLeast(20.0)
+    if (tsb != null && fitness != null) {
+        // Normalize TSB by fitness so the same absolute balance is not treated
+        // identically for athletes with very different training loads.
+        val relativeBalance = tsb / fitness
+        val balanceScore = (75.0 + relativeBalance * 50.0).coerceIn(0.0, 100.0)
+        components += balanceScore to 0.20
     }
 
     if (components.isEmpty()) return RecoveryForecast(
@@ -174,6 +209,7 @@ fun CalendarScreen(
     events: List<CalendarEventEntity>,
     workouts: List<WorkoutEntity>,
     metrics: List<ProfileMetricEntity>,
+    trainingLoad: List<DailyCyclingLoad>,
     onSave: (CalendarEventEntity) -> Unit,
     onDelete: (String) -> Unit,
     onOpenWorkout: (String) -> Unit,
@@ -204,8 +240,8 @@ fun CalendarScreen(
     val today = LocalDate.now(zone)
     val showRecoveryForecast = selectedDate == today || selectedDate == today.plusDays(1)
     val isTomorrowForecast = selectedDate == today.plusDays(1)
-    val recoveryForecast = remember(metrics, workouts, selectedDate, showRecoveryForecast) {
-        if (showRecoveryForecast) calculateRecoveryForecast(selectedDate, isTomorrowForecast, metrics, workouts, zone) else null
+    val recoveryForecast = remember(metrics, workouts, trainingLoad, selectedDate, showRecoveryForecast) {
+        if (showRecoveryForecast) calculateRecoveryForecast(selectedDate, isTomorrowForecast, metrics, workouts, trainingLoad, zone) else null
     }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
